@@ -15,7 +15,7 @@ import { addEntries, countEntries, findAddButtons, type EntryNeed } from '@/core
 import { discoverFields, type FormField } from '@/core/autofill/fields';
 import { captureJob as captureFromPage, jobCountry, postingKey, type JobCapture } from '@/core/jobs/extract';
 import type { MatchReport } from '@/core/jobs/keywords';
-import { send, type ReferralSummary, type ResumeRef, type Snapshot } from '@/core/messages';
+import { send, type ReferralSummary, type ResumeRef, type Snapshot, type TailorPreview, type TailorRequest, type TailorResult, type TailorStrength } from '@/core/messages';
 import type { SiteId } from '@/core/sites';
 import type { Job, JobStatus, Profile, TailoredResume } from '@/core/types';
 import { fillText } from '@/core/autofill/fill';
@@ -56,7 +56,24 @@ export interface PanelState {
   match: MatchReport | null;
   /** An action on the job in progress. */
   jobBusy: '' | 'pdf' | 'track';
+  /** Tailoring the resume to this job, beside Attach. */
+  tailor: TailorUi;
 }
+
+export interface TailorUi {
+  /** closed: hidden; setup: choose how; running: the local model is working; handoff: by copy and paste with Claude; review: a result to check. */
+  phase: 'closed' | 'setup' | 'running' | 'handoff' | 'review';
+  strength: TailorStrength;
+  preview: TailorPreview | null;
+  result: TailorResult | null;
+  error: string;
+  /** The request for Claude was copied. */
+  copied: boolean;
+  /** Saving or reading a reply. */
+  busy: boolean;
+}
+
+const TAILOR_CLOSED: TailorUi = { phase: 'closed', strength: 'balanced', preview: null, result: null, error: '', copied: false, busy: false };
 
 export type Draft =
   | { state: 'working' }
@@ -97,6 +114,7 @@ export class Controller {
       notice: '',
       capture: null,
       referrals: null,
+      tailor: TAILOR_CLOSED,
       job: null,
       match: null,
       jobBusy: '',
@@ -157,6 +175,8 @@ export class Controller {
     if (kind === 'tailored') this.set({ tailoredId: id, match: null });
     else this.set({ resumeId: kind === 'resume' ? id : '', tailoredId: '', match: null });
     void this.refreshMatch();
+    // Tailoring works from the chosen resume: show what it would start from.
+    if (this.state.tailor.phase === 'setup') void this.prepareTailor();
   }
 
   /** The current choice in the form `setResume` takes. */
@@ -179,6 +199,110 @@ export class Controller {
   }
 
   /** Open the tailoring page for this job, adding it to the tracker if needed. */
+  // ───────────────────────────── Tailoring ─────────────────────────────
+
+  private setTailor(patch: Partial<TailorUi>): void {
+    this.set({ tailor: { ...this.state.tailor, ...patch } });
+  }
+
+  /** What to tailor, to what: the chosen resume, and the posting on this page. */
+  private async tailorRequest(): Promise<TailorRequest> {
+    const capture = this.state.capture ?? (await this.captureJob());
+    if (!capture || capture.blocks.length === 0) throw new Error('The job description couldn’t be read from this page, so there is nothing to tailor to.');
+    const resume = this.resumeRef();
+    if (!resume) throw new Error('Choose a resume to attach first: that is the one tailored.');
+    return { resume, job: capture, strength: this.state.tailor.strength };
+  }
+
+  /** Open or close the Tailor section beside Attach. */
+  async toggleTailor(): Promise<void> {
+    if (this.state.tailor.phase !== 'closed') {
+      this.set({ tailor: { ...TAILOR_CLOSED, strength: this.state.tailor.strength } });
+      return;
+    }
+    this.setTailor({ phase: 'setup', error: '', result: null, copied: false });
+    await this.prepareTailor();
+  }
+
+  private async prepareTailor(): Promise<void> {
+    try {
+      const preview = await send('tailor.prepare', await this.tailorRequest());
+      this.setTailor({ preview, error: '' });
+    } catch (error) {
+      this.setTailor({ preview: null, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  async setTailorStrength(strength: TailorStrength): Promise<void> {
+    this.setTailor({ strength, copied: false });
+    await this.prepareTailor();
+  }
+
+  /** Tailor with the model on this computer. */
+  async tailorWithModel(): Promise<void> {
+    this.setTailor({ phase: 'running', error: '' });
+    try {
+      const result = await send('tailor.run', await this.tailorRequest());
+      this.setTailor({ phase: 'review', result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // Stopped on purpose: no error to show.
+      this.setTailor({ phase: 'setup', error: /cancel|abort/i.test(message) ? '' : message });
+    }
+  }
+
+  stopTailor(): void {
+    void send('ai.cancel').catch(() => undefined);
+  }
+
+  /** Tailor with Claude: copy the request, open Claude, paste the reply back. */
+  tailorWithClaude(): void {
+    this.setTailor({ phase: 'handoff', error: '', copied: false });
+  }
+
+  async copyTailorRequest(): Promise<void> {
+    const preview = this.state.tailor.preview;
+    if (!preview) return;
+    await copyToClipboard(preview.request, this.doc);
+    this.setTailor({ copied: true });
+  }
+
+  openClaude(): void {
+    void send('tab.open', { url: CLAUDE_URL }).catch(() => undefined);
+  }
+
+  async readTailorReply(reply: string): Promise<void> {
+    this.setTailor({ busy: true, error: '' });
+    try {
+      const result = await send('tailor.read', { ...(await this.tailorRequest()), reply });
+      this.setTailor({ phase: 'review', result, busy: false });
+    } catch (error) {
+      this.setTailor({ busy: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** Keep the tailored version and attach it to this application. */
+  async useTailored(then?: 'dashboard'): Promise<void> {
+    const result = this.state.tailor.result;
+    if (!result) return;
+    this.setTailor({ busy: true, error: '' });
+    try {
+      const job = this.state.job ?? (await this.track());
+      if (!job) throw new Error('No job posting was found on this page.');
+      const saved = await send('tailor.save', { jobId: job.id, result });
+      await this.loadTailored({ ...job, resumeRef: { kind: 'tailored', id: saved.id } });
+      this.setResume(`tailored:${saved.id}`);
+      this.set({ tailor: { ...TAILOR_CLOSED, strength: this.state.tailor.strength }, notice: `Tailored resume saved and attached to this application. Keyword match ${result.before}% → ${result.after}%.` });
+      if (then === 'dashboard') this.openDashboard(`/tailor/${job.id}`);
+    } catch (error) {
+      this.setTailor({ busy: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  discardTailored(): void {
+    this.setTailor({ phase: 'setup', result: null, error: '', copied: false });
+  }
+
   /** Open the Referrals page on this job, adding it to the tracker first. */
   async openReferrals(): Promise<void> {
     try {

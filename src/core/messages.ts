@@ -8,6 +8,7 @@
  */
 import { browser } from 'wxt/browser';
 import type { JobForPrompt } from './ai/prompts';
+import type { TailorJob, TailorOutcome } from './ai/tailor';
 import type { JobCapture } from './jobs/extract';
 import type { MatchReport } from './jobs/keywords';
 import type { SiteId } from './sites';
@@ -156,6 +157,15 @@ export interface Protocol {
   'ai.draftPrompt': [DraftRequest, string];
   'ai.cancel': [void, void];
 
+  /** What tailoring would work from, and the request to paste into Claude. */
+  'tailor.prepare': [TailorRequest, TailorPreview];
+  /** Tailor with the model on this computer. */
+  'tailor.run': [TailorRequest, TailorResult];
+  /** Read a reply copied from Claude. */
+  'tailor.read': [TailorRequest & { reply: string }, TailorResult];
+  /** Keep a tailored version for a job, and attach it to that application. Checked again first. */
+  'tailor.save': [{ jobId: string; result: TailorResult }, TailoredResume];
+
   'sync.status': [void, SyncStatus];
   'sync.now': [void, SyncStatus];
   'auth.signUp': [{ email: string; password: string }, AuthResult];
@@ -171,6 +181,31 @@ export interface Protocol {
   'auth.requestReset': [{ email: string }, AuthResult];
   'auth.completeReset': [{ email: string; proof: string; password: string }, AuthResult];
   'auth.deleteAccount': [{ password: string }, AuthResult];
+}
+
+/** Tailor a resume (or the one a tailored version came from) to a posting. */
+export interface TailorRequest {
+  resume: ResumeRef;
+  job: TailorJob;
+  strength: TailorStrength;
+}
+
+export interface TailorPreview {
+  resumeId: string;
+  resumeName: string;
+  /** The whole request, to paste into Claude. */
+  request: string;
+  /** Keyword match with the posting now, 0–100, and the keywords either way. */
+  before: number;
+  matched: string[];
+  missing: string[];
+  /** The model on this computer, when one is set up. */
+  model: string | null;
+}
+
+export interface TailorResult extends TailorOutcome {
+  resumeId: string;
+  via: TailoredResume['via'];
 }
 
 export interface ReferralSummary {

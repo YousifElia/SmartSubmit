@@ -300,7 +300,8 @@ export function TailorPage({ jobId, navigate }: { jobId?: string; navigate: (rou
 
   const gaps = (() => {
     const fromModel = result?.guard.gaps ?? [];
-    const fromKeywords = after?.missing.filter((k) => k.kind === 'hard').map((k) => k.name) ?? [];
+    // Missing before and after: a keyword tailoring dropped is a loss (shown above), not a gap.
+    const fromKeywords = after?.missing.filter((k) => k.kind === 'hard' && !!before?.missing.some((b) => b.name === k.name)).map((k) => k.name) ?? [];
     const seen = new Set<string>();
     return [...fromKeywords, ...fromModel].filter((g) => {
       const key = g.toLowerCase();
