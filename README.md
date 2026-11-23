@@ -11,7 +11,7 @@ Your data stays in your browser. Sync between browsers is optional and end-to-en
 - **Resumes.** Paste text or upload PDF, Word or LaTeX (`.tex`) files, as many as you like, with one marked as the default. Each is split into editable sections, so everything works without any AI. A LaTeX resume is read for the text it prints, including the commands it defines for itself and the moderncv and awesome-cv classes; applications then get a PDF built from its sections.
 - **Autofill.** On a supported application a small panel appears at the edge of the page. Press **Autofill** and it fills what it knows, attaches your resume, and colour-codes every field: filled, worth checking, or needs your answer. Sections that list jobs, schools or languages one block at a time get a block for each of yours, each filled in; skills and "which languages do you speak?" questions are answered too, and a box for pasting your resume gets its text. On any other site, click the toolbar button to run it on the current page.
 - **Learning.** When you answer a question SmartSubmit didn't know, the panel offers to remember it. Next time the same question is filled for you; a similar one is filled and flagged for you to check. On forms that run over several steps, answers from earlier steps stay on offer.
-- **Tailoring.** Rewrite a resume for a specific job, with:
+- **Tailoring.** On any application, press **Tailor** beside Attach in the panel to rewrite the attached resume around that job's keywords and qualifications, then attach the result in one click. (The Applications page has a fuller version, with an editor.) It works with:
   - **Claude**, by copy and paste: SmartSubmit prepares the prompt and opens claude.ai (or paste it into Claude in Chrome's side panel); you paste the reply back. No API key, no sign-in.
   - **A local model** through [Ollama](https://ollama.com) or any OpenAI-compatible server (LM Studio, llama.cpp, vLLM, Jan), automatically.
 
@@ -68,6 +68,8 @@ Release versions of Firefox only install extensions signed by Mozilla. Until Sma
 Firefox asks for your permission before SmartSubmit sends any data off your computer. That only happens if you turn on sync, or point AI at a model on another machine.
 
 ## Using a local model
+
+The AI page in SmartSubmit walks through this step by step, with the exact commands for macOS, Windows and Linux. In short: install [Ollama](https://ollama.com/download), download a model (`ollama pull qwen2.5:7b`, or `llama3.2:3b` on a computer with 8 GB of memory or less), allow SmartSubmit as below, and choose the model on the AI page.
 
 SmartSubmit talks to Ollama at `http://localhost:11434`. Ollama only answers browser extensions you allow, so set this once and restart Ollama:
 

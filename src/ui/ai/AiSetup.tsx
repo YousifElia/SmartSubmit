@@ -6,7 +6,7 @@ import { askToSend } from '@/core/consent';
 import type { AiProvider, Settings } from '@/core/types';
 import { copyText } from '../clipboard';
 import { useSettings } from '../hooks';
-import { Badge, Button, cx, Field, Notice, Segmented, Spinner, TextField } from '../kit';
+import { Badge, Button, Card, cx, Field, Notice, Segmented, Spinner, TextField } from '../kit';
 
 function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -39,9 +39,8 @@ function guessOs(): Os {
 
 const ORIGINS = 'chrome-extension://*,moz-extension://*';
 
-/** How to let SmartSubmit talk to Ollama, per operating system. */
-export function OllamaOriginsHelp() {
-  const [os, setOs] = useState<Os>(guessOs());
+/** The commands that let SmartSubmit talk to Ollama, on one operating system. */
+function originsSteps(os: Os): ReactNode {
   const steps: Record<Os, ReactNode> = {
     mac: (
       <>
@@ -67,28 +66,116 @@ export function OllamaOriginsHelp() {
       </>
     ),
   };
+  return steps[os];
+}
+
+function OsTabs({ os, onChange, tone = 'amber' }: { os: Os; onChange: (os: Os) => void; tone?: 'amber' | 'slate' }) {
   return (
-    <div className="rounded-xl bg-amber-50 p-4 text-[13px] leading-relaxed text-amber-900 ring-1 ring-amber-200">
+    <div className={cx('inline-flex gap-1 rounded-lg p-1', tone === 'amber' ? 'bg-amber-100/70' : 'bg-slate-100')} role="tablist" aria-label="Your operating system">
+      {(['mac', 'windows', 'linux'] as const).map((key) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={os === key}
+          onClick={() => onChange(key)}
+          className={cx(
+            'rounded-md px-2.5 py-1 text-xs font-medium',
+            os === key ? 'bg-white shadow-sm' : tone === 'amber' ? 'text-amber-800 hover:text-amber-950' : 'text-slate-600 hover:text-ink',
+          )}
+        >
+          {{ mac: 'macOS', windows: 'Windows', linux: 'Linux' }[key]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** How to let SmartSubmit talk to Ollama, per operating system. */
+export function OllamaOriginsHelp() {
+  const [os, setOs] = useState<Os>(guessOs());
+  return (
+    <div className="rounded-xl bg-amber-50 p-4 text-[13px] leading-relaxed text-amber-900 ring-1 ring-amber-200" data-testid="ollama-origins-help">
       <p className="font-semibold">Ollama needs to be told to accept SmartSubmit</p>
       <p className="mt-1">
         For safety, Ollama only answers browser extensions you allow. This is a one-time setting on your computer.
       </p>
-      <div className="mt-3 inline-flex gap-1 rounded-lg bg-amber-100/70 p-1" role="tablist" aria-label="Your operating system">
-        {(['mac', 'windows', 'linux'] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={os === key}
-            onClick={() => setOs(key)}
-            className={cx('rounded-md px-2.5 py-1 text-xs font-medium', os === key ? 'bg-white shadow-sm' : 'text-amber-800 hover:text-amber-950')}
-          >
-            {{ mac: 'macOS', windows: 'Windows', linux: 'Linux' }[key]}
-          </button>
-        ))}
+      <div className="mt-3">
+        <OsTabs os={os} onChange={setOs} />
       </div>
-      <div className="mt-3 space-y-1">{steps[os]}</div>
+      <div className="mt-3 space-y-1">{originsSteps(os)}</div>
     </div>
+  );
+}
+
+/**
+ * Setting up tailoring, step by step: with Claude (nothing to install) or a
+ * model on this computer (install, download, allow, choose).
+ */
+export function TailorGuide() {
+  const [os, setOs] = useState<Os>(guessOs());
+  const item = 'pl-1 marker:font-semibold marker:text-brand-700';
+  return (
+    <Card
+      title="How to set up tailoring"
+      description="Tailor sits beside Attach in the SmartSubmit panel on every application. It rewrites your resume around the job’s keywords and qualifications, with Claude or with a model on your computer, and you review the changes before anything is attached. Nothing is invented."
+    >
+      <div className="grid gap-6 lg:grid-cols-2" data-testid="tailor-guide">
+        <section>
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
+            <MessageSquareQuote size={16} className="text-brand-600" /> With Claude <Badge tone="green">No setup</Badge>
+          </h3>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-slate-600">
+            <li className={item}>
+              On a job application, open the SmartSubmit panel and press <b className="text-ink">Tailor</b>, beside Attach.
+            </li>
+            <li className={item}>
+              Choose <b className="text-ink">Tailor with Claude</b>, then <b className="text-ink">Copy the request</b>.
+            </li>
+            <li className={item}>
+              Press <b className="text-ink">Open Claude</b>, paste it into a new chat and send it. Claude in Chrome’s side panel works too. It uses your
+              Claude plan.
+            </li>
+            <li className={item}>Copy Claude’s whole reply, paste it into the panel, and check the changes and the new keyword match.</li>
+            <li className={item}>
+              Press <b className="text-ink">Use and attach</b>: the tailored version is saved and attached to that application.
+            </li>
+          </ol>
+        </section>
+        <section>
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
+            <Cpu size={16} className="text-brand-600" /> With a model on your computer <Badge>Free, automatic, private</Badge>
+          </h3>
+          <ol className="mt-2 list-decimal space-y-2 pl-5 text-[13px] leading-relaxed text-slate-600">
+            <li className={item}>
+              Install Ollama from{' '}
+              <a className="font-medium text-brand-700 underline" href="https://ollama.com/download" target="_blank" rel="noreferrer">
+                ollama.com/download
+              </a>
+              .
+            </li>
+            <li className={item}>
+              Download a model, in a terminal (about 4.7 GB):
+              <Command text="ollama pull qwen2.5:7b" />
+              <span className="mt-1 block text-xs text-slate-500">With 8 GB of memory or less, use llama3.2:3b (about 2 GB) instead. Larger models tailor better.</span>
+            </li>
+            <li className={item}>
+              Let SmartSubmit use it. Ollama only answers browser extensions you allow; this is once per computer:
+              <div className="mt-2">
+                <OsTabs os={os} onChange={setOs} tone="slate" />
+              </div>
+              <div className="mt-2 space-y-1">{originsSteps(os)}</div>
+            </li>
+            <li className={item}>
+              Below, choose <b className="text-ink">Ollama</b>, pick the model and press <b className="text-ink">Check connection</b>.
+            </li>
+            <li className={item}>
+              On an application, press <b className="text-ink">Tailor</b> beside Attach, then <b className="text-ink">Tailor with</b> your model.
+            </li>
+          </ol>
+        </section>
+      </div>
+    </Card>
   );
 }
 

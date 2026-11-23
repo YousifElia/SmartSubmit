@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react';
-import { Check, FileDown, LoaderCircle, Minus, Send, Sparkles, UsersRound, Wand2, X } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
+import { Check, ClipboardCopy, Cpu, ExternalLink, FileDown, LoaderCircle, MessageSquareQuote, Minus, Send, Sparkles, UsersRound, Wand2, X } from 'lucide-react';
+import type { TailorResult, TailorStrength } from '@/core/messages';
 import type { ReferralStatus } from '@/core/types';
 import type { Candidate, FieldResult } from '@/core/autofill/engine';
 import { SITE_NAMES } from '@/core/sites';
@@ -155,11 +156,6 @@ function JobCard({ state, controller }: { state: PanelState; controller: Control
         <p className="job-meta">The description couldn’t be read from this page.</p>
       ) : null}
       <div className="job-actions">
-        {capture.blocks.length > 0 ? (
-          <button type="button" className="secondary" onClick={() => void controller.openTailor()}>
-            <Sparkles size={13} /> Tailor resume
-          </button>
-        ) : null}
         <button type="button" className="secondary" disabled={state.jobBusy !== '' || capture.blocks.length === 0} onClick={() => void controller.savePostingPdf()}>
           <FileDown size={13} /> Save posting as PDF
         </button>
@@ -200,6 +196,220 @@ function SaveItem({ candidate, controller }: { candidate: Candidate; controller:
         </button>
       </span>
     </li>
+  );
+}
+
+// ───────────────────────────── Tailor ─────────────────────────────
+
+const STRENGTHS: { value: TailorStrength; label: string; hint: string }[] = [
+  { value: 'light', label: 'Light', hint: 'Reorders and adjusts a few words. Your wording stays.' },
+  { value: 'balanced', label: 'Balanced', hint: 'Rephrases toward the posting’s keywords and trims what matters least.' },
+  { value: 'strong', label: 'Strong', hint: 'Rewrites around what this role asks for most.' },
+];
+
+const tone = (score: number) => (score >= 70 ? 'green' : score >= 45 ? 'amber' : 'red');
+
+/** How to set tailoring up: nothing for Claude; four steps for a model on this computer. */
+function TailorHelp({ controller, open }: { controller: Controller; open?: boolean }) {
+  return (
+    <details className="tailor-help" open={open}>
+      <summary>How to set it up</summary>
+      <p>
+        <b>Claude.</b> Nothing to install. SmartSubmit writes the request (your resume, the posting and its keywords); you paste it into a new chat
+        on claude.ai, or into Claude in Chrome’s side panel, and copy the whole reply back here. It uses your Claude plan.
+      </p>
+      <p>
+        <b>A model on your computer.</b> Free and automatic, and nothing leaves your computer. Once:
+      </p>
+      <ol>
+        <li>Install Ollama from ollama.com.</li>
+        <li>
+          Download a model. In a terminal: <code>ollama pull qwen2.5:7b</code> (about 5 GB; 7B models or larger tailor noticeably better).
+        </li>
+        <li>
+          Let SmartSubmit use it: set <code>OLLAMA_ORIGINS</code> to <code>chrome-extension://*,moz-extension://*</code>, then restart Ollama.
+        </li>
+        <li>On SmartSubmit’s AI page, choose Ollama and the model. The page checks the connection.</li>
+      </ol>
+      <button type="button" className="link" onClick={() => controller.openDashboard('/ai')}>
+        Open the setup page (exact commands for your computer)
+      </button>
+    </details>
+  );
+}
+
+function TailorReview({ result, busy, controller }: { result: TailorResult; busy: boolean; controller: Controller }) {
+  const delta = result.after - result.before;
+  const checked = result.removed.length + result.restored.length;
+  return (
+    <div className="tailor-review" data-testid="tailor-review">
+      <p className="tailor-score">
+        <span className={`score ${tone(result.before)}`}>{result.before}%</span> → <span className={`score ${tone(result.after)}`}>{result.after}%</span>{' '}
+        keyword match ({delta >= 0 ? `+${delta}` : delta})
+      </p>
+      {result.gained.length > 0 ? (
+        <p className="kw">
+          <b>Now names:</b> {result.gained.join(', ')}
+        </p>
+      ) : null}
+      {result.lost.length > 0 ? (
+        <p className="kw warn">
+          <b>No longer names:</b> {result.lost.join(', ')}. Edit it in the dashboard if they matter.
+        </p>
+      ) : null}
+      {result.gaps.length > 0 ? (
+        <p className="kw">
+          <b>Asked for, not in your resume (left out):</b> {result.gaps.slice(0, 8).join(', ')}
+        </p>
+      ) : null}
+      {checked > 0 ? (
+        <p className="kw warn">
+          <b>Kept to your facts:</b> {result.removed.length ? `took out ${result.removed.length} thing${result.removed.length === 1 ? '' : 's'} your resume doesn’t have` : ''}
+          {result.removed.length && result.restored.length ? '; ' : ''}
+          {result.restored.length ? `put ${result.restored.length} back as written` : ''}.
+        </p>
+      ) : null}
+      {result.changes.length > 0 ? (
+        <details className="tailor-changes">
+          <summary>
+            {result.changes.length} change{result.changes.length === 1 ? '' : 's'}
+          </summary>
+          <ul>
+            {result.changes.slice(0, 12).map((c, i) => (
+              <li key={i}>
+                {c.after ? <span>{c.after}</span> : <s>{c.before}</s>}
+                {c.reason ? <em> {c.reason}</em> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      <div className="tailor-actions">
+        <button type="button" className="secondary strong" disabled={busy} onClick={() => void controller.useTailored()}>
+          <Check size={13} /> Use and attach
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void controller.useTailored('dashboard')}>
+          Edit in dashboard
+        </button>
+        <button type="button" className="link" onClick={() => controller.discardTailored()}>
+          Discard
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Beside Attach: tailor the chosen resume to this job, with Claude or the model on this computer. */
+function TailorSection({ state, controller }: { state: PanelState; controller: Controller }) {
+  const t = state.tailor;
+  const [reply, setReply] = useState('');
+  if (t.phase === 'closed') return null;
+  const preview = t.preview;
+  return (
+    <section className="tailor" aria-label="Tailor your resume" data-testid="panel-tailor">
+      <header className="tailor-head">
+        <b>Tailor to this job</b>
+        <button type="button" className="icon" aria-label="Close Tailor" onClick={() => void controller.toggleTailor()}>
+          <X size={14} />
+        </button>
+      </header>
+      {t.error ? <p className="error">{t.error}</p> : null}
+
+      {t.phase === 'setup' ? (
+        <>
+          {preview ? (
+            <>
+              <p className="hint">
+                From “{preview.resumeName}”. Keyword match now <span className={`score ${tone(preview.before)}`}>{preview.before}%</span>
+              </p>
+              {preview.matched.length > 0 ? (
+                <p className="kw">
+                  <b>Brought forward:</b> {preview.matched.join(', ')}
+                </p>
+              ) : null}
+              {preview.missing.length > 0 ? (
+                <p className="kw">
+                  <b>Not in your resume (never added):</b> {preview.missing.join(', ')}
+                </p>
+              ) : null}
+              <div className="segmented" role="radiogroup" aria-label="How much to change">
+                {STRENGTHS.map((s) => (
+                  <button
+                    key={s.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={t.strength === s.value}
+                    className={t.strength === s.value ? 'on' : ''}
+                    onClick={() => void controller.setTailorStrength(s.value)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <p className="hint">{STRENGTHS.find((s) => s.value === t.strength)?.hint}</p>
+              <div className="tailor-actions">
+                {preview.model ? (
+                  <button type="button" className="secondary strong" onClick={() => void controller.tailorWithModel()}>
+                    <Cpu size={13} /> Tailor with {preview.model}
+                  </button>
+                ) : null}
+                <button type="button" className={`secondary${preview.model ? '' : ' strong'}`} onClick={() => controller.tailorWithClaude()}>
+                  <MessageSquareQuote size={13} /> Tailor with Claude
+                </button>
+              </div>
+              {!preview.model ? <p className="hint">No model is set up on this computer yet: see below, or use Claude.</p> : null}
+            </>
+          ) : !t.error ? (
+            <p className="hint loading">
+              <LoaderCircle size={13} className="spin" /> Reading the posting…
+            </p>
+          ) : null}
+          <TailorHelp controller={controller} open={!!preview && !preview.model} />
+        </>
+      ) : null}
+
+      {t.phase === 'running' ? (
+        <div className="row" aria-live="polite">
+          <LoaderCircle size={14} className="spin" />
+          <span className="hint" style={{ flex: 1 }}>
+            Tailoring with {preview?.model ?? 'your model'}… a model on your computer can take a minute or two.
+          </span>
+          <button type="button" className="link" onClick={() => controller.stopTailor()}>
+            Stop
+          </button>
+        </div>
+      ) : null}
+
+      {t.phase === 'handoff' ? (
+        <ol className="steps">
+          <li>
+            <button type="button" className="secondary" onClick={() => void controller.copyTailorRequest()}>
+              {t.copied ? <Check size={13} /> : <ClipboardCopy size={13} />} {t.copied ? 'Copied' : 'Copy the request'}
+            </button>
+          </li>
+          <li>
+            <button type="button" className="secondary" onClick={() => controller.openClaude()}>
+              <ExternalLink size={13} /> Open Claude
+            </button>
+            <span className="hint"> Paste it into a new chat and send it. Claude in Chrome’s side panel works too.</span>
+          </li>
+          <li>
+            <span className="hint">Copy Claude’s whole reply and paste it here:</span>
+            <textarea aria-label="Claude’s reply" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} />
+            <div className="tailor-actions">
+              <button type="button" className="secondary strong" disabled={!reply.trim() || t.busy} onClick={() => void controller.readTailorReply(reply)}>
+                Review the changes
+              </button>
+              <button type="button" className="link" onClick={() => controller.discardTailored()}>
+                Back
+              </button>
+            </div>
+          </li>
+        </ol>
+      ) : null}
+
+      {t.phase === 'review' && t.result ? <TailorReview result={t.result} busy={t.busy} controller={controller} /> : null}
+    </section>
   );
 }
 
@@ -252,6 +462,16 @@ function Body({ state, controller }: { state: PanelState; controller: Controller
             </optgroup>
             <option value="">No resume</option>
           </select>
+          <button
+            type="button"
+            className={`secondary tailor-toggle${state.tailor.phase !== 'closed' ? ' on' : ''}`}
+            aria-expanded={state.tailor.phase !== 'closed'}
+            disabled={!state.capture}
+            title={state.capture ? 'Tailor this resume to the job’s keywords and qualifications' : 'Waiting for the job posting to be read'}
+            onClick={() => void controller.toggleTailor()}
+          >
+            <Sparkles size={13} /> Tailor
+          </button>
         </div>
       ) : snapshot ? (
         <p className="hint">
@@ -262,6 +482,8 @@ function Body({ state, controller }: { state: PanelState; controller: Controller
           to have it attached for you.
         </p>
       ) : null}
+
+      {snapshot && snapshot.resumes.length > 0 ? <TailorSection state={state} controller={controller} /> : null}
 
       <JobCard state={state} controller={controller} />
 

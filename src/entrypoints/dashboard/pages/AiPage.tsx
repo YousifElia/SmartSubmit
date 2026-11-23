@@ -1,4 +1,4 @@
-import { AiSetup } from '@/ui/ai/AiSetup';
+import { AiSetup, TailorGuide } from '@/ui/ai/AiSetup';
 import { Card, PageHeader } from '@/ui/kit';
 
 export function AiPage() {
@@ -8,6 +8,9 @@ export function AiPage() {
         title="AI"
         description="SmartSubmit uses AI for two things, and only when you ask: tailoring a resume to a job, and drafting answers to open-ended questions. Autofill never needs it."
       />
+      <div className="mb-6">
+        <TailorGuide />
+      </div>
       <AiSetup />
       <Card className="mt-6" title="What AI is never allowed to do">
         <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-relaxed text-slate-600">

@@ -58,9 +58,10 @@ test.describe('AI', () => {
     await page.getByRole('button', { name: 'Set up a local model' }).click();
     await page.getByLabel('Address').fill(ollama.url);
     await page.getByRole('button', { name: 'Check connection' }).click();
-    await expect(page.getByText('Ollama needs to be told to accept SmartSubmit')).toBeVisible();
-    await page.getByRole('tab', { name: 'macOS' }).click();
-    await expect(page.locator('pre').first()).toHaveText('launchctl setenv OLLAMA_ORIGINS "chrome-extension://*,moz-extension://*"');
+    const help = page.getByTestId('ollama-origins-help');
+    await expect(help).toContainText('Ollama needs to be told to accept SmartSubmit');
+    await help.getByRole('tab', { name: 'macOS' }).click();
+    await expect(help.locator('pre').first()).toHaveText('launchctl setenv OLLAMA_ORIGINS "chrome-extension://*,moz-extension://*"');
     // The request really came from the extension.
     expect(ollama.requests.at(-1)!.origin).toMatch(/^chrome-extension:\/\//);
 
