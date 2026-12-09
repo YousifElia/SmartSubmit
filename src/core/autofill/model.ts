@@ -99,6 +99,9 @@ export type FieldKey =
   | 'workMode'
   | 'over18'
   | 'howHeard'
+  | 'wasReferred'
+  | 'referrerName'
+  | 'referrerEmail'
   | 'gender'
   | 'race'
   | 'hispanic'
@@ -117,6 +120,13 @@ export type FieldKey =
   | 'coverLetter'
   | 'accountPassword'
   | 'accountPasswordConfirm';
+
+/**
+ * Who referred the person, which depends on the company: filled from the
+ * Referrals page for this job's company, never from an answer saved for
+ * another one.
+ */
+export const REFERRAL_KEYS: ReadonlySet<FieldKey> = new Set<FieldKey>(['wasReferred', 'referrerName', 'referrerEmail']);
 
 export const DEMOGRAPHIC_KEYS: ReadonlySet<FieldKey> = new Set<FieldKey>([
   'gender',

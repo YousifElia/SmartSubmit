@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { findJobByKey, upsertJob } from '@/background/jobs';
+import * as db from '@/core/storage/db';
 import { blocksToText, htmlToBlocks } from '@/core/jobs/html';
-import { canonicalUrl, captureJob, companyFromHost, jobCountry, postingKey, smartRecruitersIds, workdayIds } from '@/core/jobs/extract';
+import { canonicalUrl, captureJob, companyFromHost, jobCountry, postingKey, smartRecruitersIds, workdayIds, type JobCapture } from '@/core/jobs/extract';
 import {
   ASHBY_PAGE,
   GENERIC_PAGE,
@@ -295,5 +298,40 @@ describe('Workable', () => {
   it('still has the title and company when the job data can’t be fetched', async () => {
     const job = await captureJob(parse(WORKABLE_APPLY_PAGE), 'workable', 'https://apply.workable.com/northwind-freight/j/B4F2A19C7D/apply/', noFetch);
     expect(job).toMatchObject({ title: 'Junior Backend Developer', company: 'Northwind Freight' });
+  });
+});
+
+describe('tracking jobs by their key', () => {
+  const capture = (key: string, title = 'Software Developer Intern'): JobCapture => ({
+    key,
+    site: 'greenhouse',
+    url: `https://job-boards.greenhouse.io/${key.split(':')[1]}`,
+    title,
+    company: 'Acme Robotics',
+    location: 'Toronto, ON',
+    description: '',
+    blocks: [],
+  });
+
+  beforeEach(() => fakeBrowser.reset());
+
+  it('finds a job it tracked, one record per posting', async () => {
+    const first = await upsertJob(capture('greenhouse:acme/1'));
+    const again = await upsertJob(capture('greenhouse:acme/1'), 'started');
+    expect(again.id).toBe(first.id);
+    expect(again.status).toBe('started');
+    expect(await db.list('jobs')).toHaveLength(1);
+    expect((await findJobByKey('greenhouse:acme/1'))?.id).toBe(first.id);
+    expect(await findJobByKey('greenhouse:acme/2')).toBeNull();
+  });
+
+  it('keeps up with jobs added and removed elsewhere, such as by sync', async () => {
+    expect(await findJobByKey('greenhouse:acme/3')).toBeNull();
+    const job = { ...(await upsertJob(capture('greenhouse:acme/4'))), id: 'from-another-browser', key: 'greenhouse:acme/3' };
+    await db.mutate([{ op: 'put', collection: 'jobs', id: job.id, data: job }], { fromSync: true });
+    expect((await findJobByKey('greenhouse:acme/3'))?.id).toBe('from-another-browser');
+    await db.remove('jobs', 'from-another-browser');
+    expect(await findJobByKey('greenhouse:acme/3')).toBeNull();
+    expect((await upsertJob(capture('greenhouse:acme/3'))).id).not.toBe('from-another-browser');
   });
 });

@@ -17,8 +17,10 @@ Your data stays in your browser. Sync between browsers is optional and end-to-en
 
   Tailoring works from the posting's keywords, which you see before it runs: what your resume shows of them comes first, in the posting's words (a resume that says "Postgres" says "PostgreSQL" for a posting that does). Either way you review every change, and which keywords it gained or lost, before a PDF is built. Tailoring may reorder, rephrase and trim what is in your resume. Anything the job asks for that your resume doesn't show is listed as a gap, never written in; a check removes invented employers, titles, skills and numbers.
 - **Job tools.** A keyword match score for each job, a PDF copy of the posting, and an application tracker (saved, started, applied, interviewing, offer, rejected, withdrawn) with CSV export.
+- **Job lists on GitHub.** Follow the lists of openings people keep on GitHub (SimplifyJobs' internship and new-grad lists, and others laid out the same way): paste the repository, or a link to the file with the list. SmartSubmit checks every hour unless you choose otherwise (from every 15 minutes to once a day), shows what's new since you last looked, and keeps a count on its toolbar button. Narrow each list by role, place and words to leave out, and hide roles that need U.S. citizenship or won't sponsor a visa. Notifications for new jobs are there if you want them. Track a posting in one click and it joins your applications.
 - **Referrals.** Import the copy of your LinkedIn connections that LinkedIn gives you, and for each job SmartSubmit lists the people you know at that company, the best placed to refer you first. A model on your computer can weigh their job titles against the posting and write the request (it sees job titles, never names); a plain template works without one. When you know nobody there, it offers LinkedIn searches to open yourself. Everyone you ask, at every company, is kept on a list with where it stands.
-- **Sync.** Optional. An account on your own [Supabase](https://supabase.com) project keeps everything: about you, links, education, experience, skills and languages, your resumes and their files, every application, saved answers, tailored resumes, referrals and your job site sign-in. Sign in on any browser and it all comes back; the Sync page lists what the account holds. Everything is encrypted in the browser first.
+- **Who to put, by company.** The Referrals page shows who to name at each company, and looks it up as you type a company's name, however it's written ("Acme Robotics, Inc." finds "Acme Robotics"). When an application asks who referred you, SmartSubmit fills in that person and their email, and answers "Were you referred?" and "How did you hear about us?" to match. Someone is named only once you've marked them as having agreed to refer you, or having done it.
+- **Sync.** Optional. An account on your own [Supabase](https://supabase.com) project keeps everything: about you, links, education, experience, skills and languages, your resumes and their files, every application, saved answers, tailored resumes, referrals, the job lists you follow and your job site sign-in. Sign in on any browser and it all comes back; the Sync page lists what the account holds. Everything is encrypted in the browser first.
 
 ## Supported application systems
 
@@ -42,6 +44,7 @@ The four systems in the lower rows are the least proven. If something is missed 
 - Fill a CAPTCHA, or a field hidden from people (a spam trap).
 - Fill a password anywhere but a password box on the sign-in and create-account pages of Workday and iCIMS, and there only with the job site password you saved, only when you press Autofill.
 - Visit or read LinkedIn for you, or send a message. Referral requests are yours to copy and send.
+- Name someone as referring you unless you marked them as having agreed to, or having done it, at that company.
 - Tick an agreement, consent or certification box, or sign anything, even from an answer you saved before.
 - Drive claude.ai in any way. The Claude handoff is you pasting and copying.
 - Invent experience when tailoring.
@@ -65,7 +68,7 @@ Release versions of Firefox only install extensions signed by Mozilla. Until Sma
 - To try it: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `manifest.json` inside the unzipped `smartsubmit-<version>-firefox.zip`. It stays until Firefox restarts.
 - To keep it: use Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false` in `about:config`, or sign your own copy with [`web-ext sign`](https://extensionworkshop.com/documentation/develop/web-ext-command-reference/#web-ext-sign).
 
-Firefox asks for your permission before SmartSubmit sends any data off your computer. That only happens if you turn on sync, or point AI at a model on another machine.
+Firefox asks for your permission before SmartSubmit sends any of your data off your computer. That only happens if you turn on sync, or point AI at a model on another machine.
 
 ## Using a local model
 
@@ -100,7 +103,7 @@ Supabase's security advisor flags `public.delete_account()` because it runs with
 ### How sync protects your data
 
 - Your password never leaves the browser. It is stretched with PBKDF2-SHA-256 (600,000 rounds) into two keys. One is what the server sees as your password. The other encrypts ("wraps") a random 256-bit data key, which is stored on the server only in wrapped form.
-- Each record (profile, resume, application, saved answer, tailored resume, referral, job site sign-in) and each uploaded file is encrypted with AES-GCM under keys derived from that data key. Kept off the server: your LinkedIn connections (other people's details) and each browser's settings. Records are stored under an opaque address (an HMAC of their name), so the server can't tell what kind of thing each one is.
+- Each record (profile, resume, application, saved answer, tailored resume, referral, job list followed, job site sign-in) and each uploaded file is encrypted with AES-GCM under keys derived from that data key. Kept off the server: your LinkedIn connections (other people's details), what each browser found on the job lists you follow, and each browser's settings. Records are stored under an opaque address (an HMAC of their name), so the server can't tell what kind of thing each one is.
 - The newest change to a record wins, decided in the database so that an older copy can never overwrite a newer one.
 - **If you forget your password,** your synced data can be recovered only from a browser that is still signed in: reset the password there and the data is kept. Resetting from anywhere else starts the cloud copy again from that browser.
 - The server can see how many records you have, their sizes, when they changed, and your email address. It can't read any of their content.
@@ -144,12 +147,13 @@ The end-to-end tests serve replica application forms at the real systems' addres
 ```
 src/
   entrypoints/   background script, content script (panel), dashboard, popup
-  background/    message handlers: data, files, PDFs, jobs, AI, sync
+  background/    message handlers: data, files, PDFs, jobs, AI, sync, job lists
   core/
     autofill/    field discovery, classification, answers, filling, site adapters
     jobs/        posting capture, keyword matching, CSV
     resume/      PDF, Word and LaTeX reading, section detection, resume to profile
     referrals/   LinkedIn's connections export, matching companies, asking for a referral
+    feeds/       reading job lists on GitHub, spotting new postings
     pdf/         resume and posting PDFs
     ai/          prompts, schemas, providers, the truthfulness check
     sync/        encryption, accounts, the sync engine, the Supabase backend

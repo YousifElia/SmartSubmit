@@ -293,6 +293,33 @@ const RULES: Rule[] = [
     question: true,
   },
 
+  // ── Referrals: the person named for this job's company on the Referrals page ──
+  {
+    key: 'wasReferred',
+    label:
+      /\b(were|have) you (been\s)?referred\b|\bdid (someone|anyone|an? (current\s)?(employee|team member|staff member|person)|any (current\s)?employees?) (at \w+(\s\w+)?\s)?refer you\b|\b(is|was) (this|your) (application\s)?(an?\s)?(employee\s)?referral\b|\bdo you have an? (employee\s)?referral\b|^(employee\s)?referral$|^referred$/,
+    kinds: CHOICE,
+    question: true,
+    score: 0.92,
+  },
+  {
+    key: 'referrerEmail',
+    label: /\b(referr(er|ers|al|als|ing)|who referred you)\b.*\be ?mail\b|\be ?mail\b.*\b(referr(er|ers|al|als|ing)|who referred you)\b/,
+    not: /\b(were|have|did|do|does|is|was) (you|someone|anyone|this|your)\b|\bhow did you\b/,
+    kinds: ['text'],
+    question: true,
+    score: 0.93,
+  },
+  {
+    key: 'referrerName',
+    label:
+      /\bwho referred you\b|\breferred by\b|\breferr(er|ers|ing employee|ing employees|ing person)\b|\breferrals? (full\s)?name\b|\bname of (the |your )?(referr\w*|employee who referred you|person who referred you|referral)\b|\bemployee referral\b|\b(employee|person) who referred you\b/,
+    not: /\be ?mail\b|\bphone\b|\b(were|have|did|do|does|is|was) (you|someone|anyone|this|your)\b|\bhow did you\b|\bsource\b|\brefer a friend\b/,
+    kinds: ['text'],
+    question: true,
+    score: 0.92,
+  },
+
   // ── Voluntary self-identification ──
   { key: 'gender', label: /\bgender\b|^sex$/, not: /\b(transgender|trans|pronouns?)\b/, kinds: CHOICE, question: true },
   { key: 'hispanic', label: /\bhispanic\b|\blatin[oax]\b/, not: /\b(race|ethnicit\w*|racial)\b/, kinds: CHOICE, question: true },
@@ -403,7 +430,7 @@ const RULES: Rule[] = [
 ];
 
 /** Keys whose value is a yes/no fact; these need a choice or a short text field. */
-const YES_NO_KEYS = new Set<FieldKey>(['authorized', 'sponsorship', 'relocate', 'over18']);
+const YES_NO_KEYS = new Set<FieldKey>(['authorized', 'sponsorship', 'relocate', 'over18', 'wasReferred']);
 
 /** Keys that only make sense as a short value, never in a long free-text box. */
 const SHORT_VALUE_KEYS = new Set<FieldKey>([

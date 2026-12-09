@@ -8,6 +8,9 @@
  *                         listed without loading every key (files are large)
  *   f/<fileId>            a file's bytes as base64
  *   s/settings            device-local settings
+ *   l/connections         LinkedIn connections (this device only)
+ *   g/<feedId>            what this device found on a followed job list
+ *   m/feeds               how each list's checks went, and what is new
  *   m/dirty               records changed locally and not yet synced
  *   m/dirtyFiles          files changed locally and not yet synced
  *
@@ -27,6 +30,8 @@ import {
   type Profile,
   type Rec,
   type Connections,
+  type FeedState,
+  type FeedsMeta,
   type JobSiteAccount,
   JOB_SITE_ACCOUNT_ID,
   type Settings,
@@ -38,6 +43,9 @@ const fileKey = (id: string) => `f/${id}`;
 const SETTINGS_KEY = 's/settings';
 /** LinkedIn connections: on this device only (see `Connections`). */
 const CONNECTIONS_KEY = 'l/connections';
+/** Job lists: what each list held at its last check, on this device only. */
+const feedKey = (id: string) => `g/${id}`;
+export const FEEDS_META_KEY = 'm/feeds';
 export const DIRTY_KEY = 'm/dirty';
 export const DIRTY_FILES_KEY = 'm/dirtyFiles';
 
@@ -50,7 +58,9 @@ export type Mutation =
   | { op: 'putFile'; id: string; base64: string }
   | { op: 'removeFile'; id: string }
   | { op: 'settings'; value: Settings }
-  | { op: 'connections'; value: Connections | null };
+  | { op: 'connections'; value: Connections | null }
+  | { op: 'feedState'; id: string; value: FeedState | null }
+  | { op: 'feedsMeta'; value: FeedsMeta | null };
 
 export interface MutateOptions {
   /**
@@ -66,6 +76,22 @@ export interface MutateOptions {
 // Sync sets it, so an edit made while sync was deciding is never overwritten.
 
 // ───────────────────────────── Reads ─────────────────────────────
+
+/**
+ * Every key in storage, without reading the values: a resume file's contents
+ * can run to megabytes. Browsers without `getKeys` read everything instead.
+ */
+async function allKeys(): Promise<string[]> {
+  const area = browser.storage.local as unknown as { getKeys?: () => Promise<string[]> };
+  if (typeof area.getKeys === 'function') {
+    try {
+      return await area.getKeys();
+    } catch {
+      // Read everything instead.
+    }
+  }
+  return Object.keys(await browser.storage.local.get(null));
+}
 
 async function read<T>(key: string): Promise<T | undefined> {
   const out = await browser.storage.local.get(key);
@@ -134,6 +160,28 @@ export async function moveJobSiteAccount(): Promise<void> {
 export async function getConnections(): Promise<Connections | null> {
   const stored = await read<Connections>(CONNECTIONS_KEY);
   return stored && Array.isArray(stored.items) ? stored : null;
+}
+
+/** What this device found on a followed list, or null before its first check. */
+export async function getFeedState(id: string): Promise<FeedState | null> {
+  return (await read<FeedState>(feedKey(id))) ?? null;
+}
+
+/** What this device found on several lists at once, by list. */
+export async function getFeedStates(ids: string[]): Promise<Record<string, FeedState>> {
+  if (ids.length === 0) return {};
+  const out = await browser.storage.local.get(ids.map(feedKey));
+  const states: Record<string, FeedState> = {};
+  for (const id of ids) {
+    const state = out[feedKey(id)] as FeedState | undefined;
+    if (state) states[id] = state;
+  }
+  return states;
+}
+
+export async function getFeedsMeta(): Promise<FeedsMeta> {
+  const stored = await read<FeedsMeta>(FEEDS_META_KEY);
+  return stored && typeof stored.byFeed === 'object' ? stored : { byFeed: {} };
 }
 
 export async function getFile(id: string): Promise<string | null> {
@@ -261,13 +309,13 @@ async function applyNow(mutations: Mutation[], options: MutateOptions): Promise<
         set[SETTINGS_KEY] = m.value;
         break;
       case 'connections':
-        if (m.value) {
-          set[CONNECTIONS_KEY] = m.value;
-          del.delete(CONNECTIONS_KEY);
-        } else {
-          delete set[CONNECTIONS_KEY];
-          del.add(CONNECTIONS_KEY);
-        }
+        setOrDelete(set, del, CONNECTIONS_KEY, m.value);
+        break;
+      case 'feedState':
+        setOrDelete(set, del, feedKey(m.id), m.value);
+        break;
+      case 'feedsMeta':
+        setOrDelete(set, del, FEEDS_META_KEY, m.value);
         break;
     }
   }
@@ -278,6 +326,16 @@ async function applyNow(mutations: Mutation[], options: MutateOptions): Promise<
 
   if (Object.keys(set).length > 0) await browser.storage.local.set(set);
   if (del.size > 0) await browser.storage.local.remove([...del]);
+}
+
+function setOrDelete(set: Record<string, unknown>, del: Set<string>, key: string, value: unknown): void {
+  if (value !== null && value !== undefined) {
+    set[key] = value;
+    del.delete(key);
+  } else {
+    delete set[key];
+    del.add(key);
+  }
 }
 
 /** Forget that records were dirty, once they have been pushed. */
@@ -313,11 +371,8 @@ export function markAllDirty(): Promise<void> {
     for (const c of COLLECTIONS) {
       for (const rec of await list(c)) dirty[`${c}/${rec.id}`] = rec.updatedAt;
     }
-    const all = await browser.storage.local.get(null);
     const dirtyFiles: DirtyFiles = await getDirtyFiles();
-    for (const key of Object.keys(all)) {
-      if (key.startsWith('f/')) dirtyFiles[key.slice(2)] = 'put';
-    }
+    for (const id of await fileIds()) dirtyFiles[id] = 'put';
     await browser.storage.local.set({ [DIRTY_KEY]: dirty, [DIRTY_FILES_KEY]: dirtyFiles });
   });
 }
@@ -340,10 +395,7 @@ export function markDirty(records: string[], files: string[]): Promise<void> {
 
 /** Ids of every file stored on this device. */
 export async function fileIds(): Promise<string[]> {
-  const all = await browser.storage.local.get(null);
-  return Object.keys(all)
-    .filter((key) => key.startsWith('f/'))
-    .map((key) => key.slice(2));
+  return (await allKeys()).filter((key) => key.startsWith('f/')).map((key) => key.slice(2));
 }
 
 export function splitDirtyKey(key: string): [CollectionName, string] {
@@ -383,6 +435,7 @@ export type StoreChange =
   | { kind: 'record'; collection: CollectionName; id: string }
   | { kind: 'settings' }
   | { kind: 'connections' }
+  | { kind: 'feed'; id: string }
   | { kind: 'meta'; key: string };
 
 /**
@@ -406,6 +459,8 @@ export function onStoreChange(listener: (changes: StoreChange[]) => void): () =>
         changes.push({ kind: 'settings' });
       } else if (key === CONNECTIONS_KEY) {
         changes.push({ kind: 'connections' });
+      } else if (key.startsWith('g/')) {
+        changes.push({ kind: 'feed', id: key.slice(2) });
       } else if (key.startsWith('m/') || key.startsWith('a/')) {
         changes.push({ kind: 'meta', key });
       }
@@ -430,10 +485,12 @@ export interface Backup {
 export async function exportBackup(): Promise<Backup> {
   const records: Backup['records'] = {};
   for (const c of COLLECTIONS) if (!NOT_IN_BACKUPS.has(c)) records[c] = await list(c);
-  const all = await browser.storage.local.get(null);
+  const ids = await fileIds();
+  const stored = ids.length > 0 ? await browser.storage.local.get(ids.map(fileKey)) : {};
   const files: Record<string, string> = {};
-  for (const [key, value] of Object.entries(all)) {
-    if (key.startsWith('f/') && typeof value === 'string') files[key.slice(2)] = value;
+  for (const id of ids) {
+    const value = stored[fileKey(id)];
+    if (typeof value === 'string') files[id] = value;
   }
   return { app: 'smartsubmit', version: 1, exportedAt: Date.now(), records, files };
 }
@@ -465,9 +522,8 @@ export async function importBackup(backup: Backup): Promise<{ records: number; f
 
 /** Delete all user data on this device. Settings survive. */
 export async function wipeLocalData(): Promise<void> {
-  const all = await browser.storage.local.get(null);
   const mutations: Mutation[] = [];
-  for (const key of Object.keys(all)) {
+  for (const key of await allKeys()) {
     if (key.startsWith('r/')) {
       const rest = key.slice(2);
       const slash = rest.indexOf('/');
@@ -480,6 +536,10 @@ export async function wipeLocalData(): Promise<void> {
       mutations.push({ op: 'removeFile', id: key.slice(2) });
     } else if (key === CONNECTIONS_KEY) {
       mutations.push({ op: 'connections', value: null });
+    } else if (key.startsWith('g/')) {
+      mutations.push({ op: 'feedState', id: key.slice(2), value: null });
+    } else if (key === FEEDS_META_KEY) {
+      mutations.push({ op: 'feedsMeta', value: null });
     }
   }
   await mutate(mutations);

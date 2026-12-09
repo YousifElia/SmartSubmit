@@ -384,6 +384,13 @@ export interface Settings {
     /** Hosts where the user has hidden the panel. */
     hiddenHosts: string[];
   };
+  /** Checking the job lists followed on GitHub (see `Feed`). */
+  feeds: {
+    /** Minutes between checks. */
+    intervalMinutes: number;
+    /** Show a notification when new postings turn up. */
+    notify: boolean;
+  };
   /**
    * Where versions before 0.2.1 kept the job site account; moved to the
    * synced `credentials` collection when the background starts.
@@ -455,6 +462,90 @@ export interface JobSiteAccount {
 
 export const JOB_SITE_ACCOUNT_ID = 'jobsites';
 
+// ───────────────────────────── Job lists ─────────────────────────────
+
+/** Which postings on a list count, all optional. Terms are separated by commas. */
+export interface FeedFilter {
+  /** Any of these in the role or the list's section ("software, data"); empty for any role. */
+  roles: string;
+  /** Any of these in the location ("Canada, Toronto, Remote"); empty for anywhere. */
+  locations: string;
+  /** None of these anywhere ("PhD, senior"). */
+  exclude: string;
+  /** Leave out postings open only to U.S. citizens. */
+  hideCitizenOnly: boolean;
+  /** Leave out postings that don't sponsor visas. */
+  hideNoSponsorship: boolean;
+}
+
+/** One posting on a followed job list, as the list describes it. */
+export interface Posting {
+  /** Stable across checks: the same posting has the same key. */
+  key: string;
+  company: string;
+  title: string;
+  location: string;
+  /** The application's own address, without tracking parameters. */
+  url: string;
+  /** The list's section for it ("Software Engineering"), when it has sections. */
+  category: string;
+  /** As the list writes it ("Mar 03", "2d"). */
+  posted: string;
+  /** When it was posted, as best the list says; null when it doesn't. */
+  postedAt: number | null;
+  /** The list's own markers: no sponsorship, U.S. citizenship required. */
+  notes: string[];
+}
+
+/** What this browser found on a followed list. Never synced: each browser checks for itself. */
+export interface FeedState {
+  /** The postings on the list at the last check that read it. */
+  postings: Posting[];
+  /** Every posting seen on the list, by key, with when it was first seen. */
+  seen: Record<string, number>;
+  /** Postings no longer on the list, by key, with when they left it. */
+  goneAt: Record<string, number>;
+  /** When the list was first read: what was on it then is not new. */
+  baselineAt: number | null;
+}
+
+/** How each followed list's checks went, kept small so it can be written every check. */
+export interface FeedsMeta {
+  byFeed: Record<
+    string,
+    {
+      checkedAt: number | null;
+      /** Why the last check failed, or "" when it worked. */
+      error: string;
+      /** A hash of the file last read, to skip one that hasn't changed. */
+      hash: string;
+      /** Postings that turned up since the person last looked. */
+      fresh: string[];
+      /** How many of those match the list's filter. */
+      freshMatching: number;
+    }
+  >;
+}
+
+/**
+ * A job list someone keeps on GitHub (a README with a table of postings, or
+ * Simplify's listings.json), followed for new postings. What was found is
+ * kept on each browser (see `storage/db.ts`); the list itself syncs.
+ */
+export interface Feed {
+  id: string;
+  /** "owner/name". */
+  repo: string;
+  /** The branch, or "" for the repository's default. */
+  branch: string;
+  /** The file holding the list, e.g. "README.md". */
+  path: string;
+  filter: FeedFilter;
+  /** Stop checking it, without removing it. */
+  paused: boolean;
+  createdAt: number;
+}
+
 // ─────────────────────────── Collections ───────────────────────────
 
 /**
@@ -469,11 +560,12 @@ export interface CollectionMap {
   jobs: Job;
   referrals: Referral;
   credentials: JobSiteAccount;
+  feeds: Feed;
 }
 
 export type CollectionName = keyof CollectionMap;
 
-export const COLLECTIONS: CollectionName[] = ['profile', 'resumes', 'tailored', 'answers', 'jobs', 'referrals', 'credentials'];
+export const COLLECTIONS: CollectionName[] = ['profile', 'resumes', 'tailored', 'answers', 'jobs', 'referrals', 'credentials', 'feeds'];
 
 /** Never written to a backup file, which is plain text: the job site password. */
 export const NOT_IN_BACKUPS: ReadonlySet<CollectionName> = new Set<CollectionName>(['credentials']);

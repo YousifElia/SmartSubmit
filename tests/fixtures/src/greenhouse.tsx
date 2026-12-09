@@ -237,6 +237,7 @@ function App() {
           <Text id="question_1002" label="LinkedIn Profile" />
           <Text id="question_1003" label="Website" />
           <Text id="question_1004" label="How did you hear about this job?" />
+          <Text id="question_1011" label="Who referred you?" />
           <Dropdown id="question_1005" label="Are you legally authorized to work in Canada?" required options={YES_NO} />
           <Dropdown id="question_1006" label="Will you now or in the future require sponsorship for employment visa status in Canada?" required options={YES_NO} />
           <Dropdown id="question_1007" label="Are you legally authorized to work in the United States?" required options={YES_NO} />

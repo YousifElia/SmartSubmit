@@ -119,6 +119,7 @@ export function defaultSettings(): Settings {
       key: (import.meta.env?.WXT_SUPABASE_KEY as string | undefined) ?? '',
     },
     panel: { side: 'right', hiddenHosts: [] },
+    feeds: { intervalMinutes: 60, notify: false },
     account: { email: '', password: '' },
   };
 }

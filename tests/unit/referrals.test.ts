@@ -1,9 +1,9 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { linkedinSearches, parseConnectionsCsv, readConnectionsFile } from '@/core/referrals/linkedin';
-import { companyMatch, connectionsAt, normalizeCompany, rankForRole } from '@/core/referrals/match';
+import { companyMatch, connectionsAt, groupByCompany, normalizeCompany, rankForRole, referrerAt } from '@/core/referrals/match';
 import { finishMessage, pickPrompt, readPicks, templateMessage } from '@/core/referrals/message';
-import type { Connection } from '@/core/types';
+import type { Connection, Referral, ReferralStatus } from '@/core/types';
 
 // The shape of LinkedIn's export: notes, a blank line, then the table. Invented people.
 const CSV = `Notes:
@@ -63,6 +63,58 @@ describe('matching a company', () => {
     const people = parseConnectionsCsv(CSV);
     expect(connectionsAt('Northwind Systems', people).map((p) => p.firstName)).toEqual(['Jordan', 'Priya', 'Sam']);
     expect(connectionsAt('', [at('Anything')])).toEqual([]);
+  });
+});
+
+describe('who to put on an application', () => {
+  let n = 0;
+  const saved = (name: string, company: string, status: ReferralStatus, createdAt = ++n): Referral => ({
+    id: `r${createdAt}`,
+    name,
+    company,
+    title: '',
+    linkedin: '',
+    email: '',
+    relationship: '',
+    status,
+    jobIds: [],
+    notes: '',
+    askedAt: null,
+    createdAt,
+  });
+
+  it('names someone who referred you there, else someone who agreed to, never anyone still pending', () => {
+    const asked = saved('Sam Okafor', 'Northwind Systems', 'asked');
+    const agreed = saved('Priya Natarajan', 'Northwind Systems Inc.', 'agreed');
+    const referred = saved('Jordan Lee', 'Northwind Systems', 'referred');
+    const elsewhere = saved('Mo Haddad', 'Northwinds Bakery', 'referred');
+    expect(referrerAt('Northwind Systems, Inc.', [asked, agreed, referred, elsewhere])?.name).toBe('Jordan Lee');
+    expect(referrerAt('northwind systems', [asked, agreed])?.name).toBe('Priya Natarajan');
+    expect(referrerAt('Northwind Systems', [asked, saved('Ana Ruiz', 'Northwind Systems', 'declined')])).toBeNull();
+    expect(referrerAt('Northwind Systems', [elsewhere])).toBeNull();
+  });
+
+  it('of two who agreed, prefers the exact company, then the latest', () => {
+    const parent = saved('Ana Ruiz', 'Amazon', 'agreed');
+    const aws = saved('Lee Chen', 'Amazon Web Services', 'agreed');
+    expect(referrerAt('Amazon Web Services', [aws, parent])?.name).toBe('Lee Chen');
+    const older = saved('Kim Park', 'Globex', 'agreed', 1);
+    const newer = saved('Ola Bello', 'Globex', 'agreed', 2);
+    expect(referrerAt('Globex', [older, newer])?.name).toBe('Ola Bello');
+  });
+
+  it('groups everyone by company, however the name is written', () => {
+    const groups = groupByCompany([
+      saved('Sam Okafor', 'Northwind Systems', 'to-ask'),
+      saved('Jordan Lee', 'Northwind Systems, Inc.', 'referred'),
+      saved('Priya Natarajan', 'Globex', 'asked'),
+      saved('Ana Ruiz', 'Northwind Systems', 'declined'),
+      saved('Lee Chen', 'Northwind Systems', 'asked'),
+    ]);
+    expect(groups.map((g) => g.company)).toEqual(['Globex', 'Northwind Systems']);
+    expect(groups[0]).toMatchObject({ put: null, others: [{ name: 'Priya Natarajan' }] });
+    expect(groups[1]!.put?.name).toBe('Jordan Lee');
+    expect(groups[1]!.others.map((r) => r.status)).toEqual(['asked', 'to-ask', 'declined']);
   });
 });
 

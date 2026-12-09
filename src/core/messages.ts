@@ -9,11 +9,14 @@
 import { browser } from 'wxt/browser';
 import type { JobForPrompt } from './ai/prompts';
 import type { TailorJob, TailorOutcome } from './ai/tailor';
+import type { Referrer } from './autofill/values';
 import type { JobCapture } from './jobs/extract';
 import type { MatchReport } from './jobs/keywords';
 import type { SiteId } from './sites';
 import type { Mutation } from './storage/db';
 import type {
+  Feed,
+  FeedsMeta,
   Job,
   JobStatus,
   Profile,
@@ -146,6 +149,21 @@ export interface Protocol {
    * employer's page, so names stay in the dashboard.
    */
   'referrals.summary': [{ company: string }, ReferralSummary];
+  /**
+   * Who to name as having referred the user at a company: someone who
+   * referred them, or agreed to. Asked for only when a form has a referral
+   * question, whose answer is that name.
+   */
+  'referrals.referrer': [{ company: string }, Referrer | null];
+
+  /** Follow a job list on GitHub: "owner/name" or a link. Reads it once, as the baseline. */
+  'feeds.add': [{ input: string }, Feed];
+  /** Check one list, or all of them, now. */
+  'feeds.check': [{ id?: string }, FeedsMeta];
+  /** The person has looked: nothing is waiting any more. */
+  'feeds.seen': [void, void];
+  /** Track a posting from a list as an application. */
+  'feeds.track': [{ feedId: string; key: string }, Job];
 
   /**
    * Draft an answer to an application question with the local model. Tailoring
@@ -255,6 +273,10 @@ export async function send<K extends MessageType>(
  */
 const PAGE_ONLY: ReadonlySet<MessageType> = new Set<MessageType>([
   'db.mutate',
+  'feeds.add',
+  'feeds.check',
+  'feeds.seen',
+  'feeds.track',
   'sync.status',
   'auth.cancelSignUp',
   'auth.signUp',

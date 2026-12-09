@@ -66,12 +66,15 @@ export function addButtonKind(button: Element): EntryKind | null {
 
 /** How many blocks of each kind the page shows, by the fields in them. */
 export function countEntries(fields: FormField[]): EntryNeed {
+  // Classify each field once, then count by key.
+  const byKey = new Map<string, number>();
+  for (const f of fields) {
+    const key = f.adapterKey ?? classify(f)?.key;
+    if (key) byKey.set(key, (byKey.get(key) ?? 0) + 1);
+  }
   const counts: EntryNeed = { experience: 0, education: 0, languages: 0 };
   for (const kind of Object.keys(COUNTED) as EntryKind[]) {
-    for (const key of COUNTED[kind]) {
-      const n = fields.filter((f) => (f.adapterKey ?? classify(f)?.key) === key).length;
-      counts[kind] = Math.max(counts[kind], n);
-    }
+    for (const key of COUNTED[kind]) counts[kind] = Math.max(counts[kind], byKey.get(key) ?? 0);
   }
   return counts;
 }

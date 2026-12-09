@@ -302,7 +302,6 @@ function TailorReview({ result, busy, controller }: { result: TailorResult; busy
 /** Beside Attach: tailor the chosen resume to this job, with Claude or the model on this computer. */
 function TailorSection({ state, controller }: { state: PanelState; controller: Controller }) {
   const t = state.tailor;
-  const [reply, setReply] = useState('');
   if (t.phase === 'closed') return null;
   const preview = t.preview;
   return (
@@ -380,36 +379,42 @@ function TailorSection({ state, controller }: { state: PanelState; controller: C
         </div>
       ) : null}
 
-      {t.phase === 'handoff' ? (
-        <ol className="steps">
-          <li>
-            <button type="button" className="secondary" onClick={() => void controller.copyTailorRequest()}>
-              {t.copied ? <Check size={13} /> : <ClipboardCopy size={13} />} {t.copied ? 'Copied' : 'Copy the request'}
-            </button>
-          </li>
-          <li>
-            <button type="button" className="secondary" onClick={() => controller.openClaude()}>
-              <ExternalLink size={13} /> Open Claude
-            </button>
-            <span className="hint"> Paste it into a new chat and send it. Claude in Chrome’s side panel works too.</span>
-          </li>
-          <li>
-            <span className="hint">Copy Claude’s whole reply and paste it here:</span>
-            <textarea aria-label="Claude’s reply" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} />
-            <div className="tailor-actions">
-              <button type="button" className="secondary strong" disabled={!reply.trim() || t.busy} onClick={() => void controller.readTailorReply(reply)}>
-                Review the changes
-              </button>
-              <button type="button" className="link" onClick={() => controller.discardTailored()}>
-                Back
-              </button>
-            </div>
-          </li>
-        </ol>
-      ) : null}
+      {t.phase === 'handoff' ? <TailorHandoff copied={t.copied} busy={t.busy} controller={controller} /> : null}
 
       {t.phase === 'review' && t.result ? <TailorReview result={t.result} busy={t.busy} controller={controller} /> : null}
     </section>
+  );
+}
+
+/** The claude.ai steps. The pasted reply belongs to this request only: a new one starts empty. */
+function TailorHandoff({ copied, busy, controller }: { copied: boolean; busy: boolean; controller: Controller }) {
+  const [reply, setReply] = useState('');
+  return (
+    <ol className="steps">
+      <li>
+        <button type="button" className="secondary" onClick={() => void controller.copyTailorRequest()}>
+          {copied ? <Check size={13} /> : <ClipboardCopy size={13} />} {copied ? 'Copied' : 'Copy the request'}
+        </button>
+      </li>
+      <li>
+        <button type="button" className="secondary" onClick={() => controller.openClaude()}>
+          <ExternalLink size={13} /> Open Claude
+        </button>
+        <span className="hint"> Paste it into a new chat and send it. Claude in Chrome’s side panel works too.</span>
+      </li>
+      <li>
+        <span className="hint">Copy Claude’s whole reply and paste it here:</span>
+        <textarea aria-label="Claude’s reply" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} />
+        <div className="tailor-actions">
+          <button type="button" className="secondary strong" disabled={!reply.trim() || busy} onClick={() => void controller.readTailorReply(reply)}>
+            Review the changes
+          </button>
+          <button type="button" className="link" onClick={() => controller.discardTailored()}>
+            Back
+          </button>
+        </div>
+      </li>
+    </ol>
   );
 }
 

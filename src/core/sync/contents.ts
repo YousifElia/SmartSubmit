@@ -3,7 +3,7 @@
  * can't read any of it, so this is worked out from this browser's copy,
  * which after a sync is the account's.
  */
-import type { Job, JobSiteAccount, Profile, Referral, Resume, SavedAnswer, TailoredResume } from '../types';
+import type { Feed, Job, JobSiteAccount, Profile, Referral, Resume, SavedAnswer, TailoredResume } from '../types';
 
 export interface ContentRow {
   key: string;
@@ -23,6 +23,7 @@ export interface ContentsInput {
   answers: SavedAnswer[];
   tailored: TailoredResume[];
   referrals: Referral[];
+  feeds: Feed[];
   jobSiteAccount: JobSiteAccount | null;
 }
 
@@ -85,6 +86,7 @@ export function accountContents(input: ContentsInput): ContentRow[] {
     list('tailored', 'Tailored resumes', input.tailored.length, `for ${new Set(input.tailored.map((t) => t.jobId)).size} job${new Set(input.tailored.map((t) => t.jobId)).size === 1 ? '' : 's'}`),
     list('answers', 'Saved answers', input.answers.length, names(input.answers.map((a) => a.question), 1)),
     list('referrals', 'Referrals', input.referrals.length, `at ${companies} compan${companies === 1 ? 'y' : 'ies'}`),
+    list('feeds', 'Job lists you follow', input.feeds.length, names(input.feeds.map((f) => f.repo))),
     {
       key: 'jobsite',
       label: 'Job site sign-in',

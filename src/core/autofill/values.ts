@@ -30,6 +30,7 @@ import {
 } from '../profile';
 import type { LanguageLevel, Profile, SpokenLanguage, Tri, TriDecline } from '../types';
 import type { FieldInfo, FieldKey, FillValue } from './model';
+import { isPlaceholderOption } from './options';
 import { norm } from './text';
 
 export interface ValueContext {
@@ -46,6 +47,13 @@ export interface ValueContext {
   account?: { email: string; password: string };
   /** The page signs in to, or creates, an account with the application system. */
   accountPage?: boolean;
+  /** Who referred the person at this job's company (see the Referrals page), if anyone. */
+  referrer?: Referrer | null;
+}
+
+export interface Referrer {
+  name: string;
+  email: string;
 }
 
 const LEVEL_WORDS: Record<Exclude<LanguageLevel, ''>, string> = {
@@ -111,6 +119,26 @@ function triDecline(value: TriDecline, yesExtra: string[] = [], noExtra: string[
   return value === 'yes'
     ? { text: 'Yes', forms: [...YES_FORMS, ...yesExtra], certainty: 1 }
     : { text: 'No', forms: [...NO_FORMS, ...noExtra], certainty: 1 };
+}
+
+/** Choices for a referral by someone other than an employee, or by an agency. */
+const OTHER_REFERRAL = /\b(agency|agencies|recruit\w*|headhunter|search firm|school|university|college|campus|career (fair|centre|center|services)|job board|professor|third party)\b/i;
+
+/**
+ * "How did you hear about us?": through the referral, when someone at the
+ * company referred the person; otherwise their usual answer.
+ */
+function heardFrom(profile: Profile, ctx: ValueContext): ResolvedValue | null {
+  const usual = plain(profile.preferences.howHeard);
+  if (!ctx.referrer) return usual;
+  const options = ctx.field.options.filter((o) => !isPlaceholderOption(o));
+  if (options.length === 0) {
+    // A text box: say who.
+    return ctx.field.inputType === 'textarea' || ctx.field.kind === 'text' ? plain(`Referred by ${ctx.referrer.name}`) : usual;
+  }
+  const referral = options.filter((o) => /\brefer/i.test(o) && !OTHER_REFERRAL.test(o));
+  const best = referral.find((o) => /\b(employee|staff|team member|current|internal|colleague)\b/i.test(o)) ?? referral[0];
+  return best ? plain(best) : usual;
 }
 
 /** Which country, if any, a question names. Returns an ISO code or ''. */
@@ -385,7 +413,16 @@ export function profileValue(key: FieldKey, profile: Profile, ctx: ValueContext)
     case 'over18':
       return tri(profile.preferences.over18);
     case 'howHeard':
-      return plain(profile.preferences.howHeard);
+      return heardFrom(profile, ctx);
+
+    // ── Referrals ──
+    // With no one down as referring you there, "No", flagged for you to check.
+    case 'wasReferred':
+      return ctx.referrer ? tri('yes') : tri('no', 0.7);
+    case 'referrerName':
+      return ctx.referrer ? plain(ctx.referrer.name) : null;
+    case 'referrerEmail':
+      return ctx.referrer ? plain(ctx.referrer.email) : null;
 
     // ── Voluntary self-identification ──
     case 'gender':

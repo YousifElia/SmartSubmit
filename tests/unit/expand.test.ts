@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addButtonKind, addEntries, type EntryNeed } from '@/core/autofill/expand';
+import { discoverFields } from '@/core/autofill/fields';
 
 function button(html: string): Element {
   document.body.innerHTML = html;
@@ -49,4 +50,27 @@ describe('addEntries', () => {
     const added = await addEntries({ experience: 2, education: 0, languages: 0 }, () => ({ experience: 0, education: 0, languages: 0 }), () => ({ experience: dud }));
     expect(added).toBe(0);
   }, 10_000);
+});
+
+describe('field ids', () => {
+  it('gives the fields of a copied block ids of their own', () => {
+    // No layout here: give every element a box, as a browser would.
+    const box = { x: 0, y: 0, top: 0, left: 0, right: 200, bottom: 24, width: 200, height: 24, toJSON: () => ({}) } as DOMRect;
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([box] as unknown as DOMRectList);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(box);
+    document.body.innerHTML = `<form><div class="entry"><label for="t0">Job title</label><input id="t0"><label for="e0">Employer</label><input id="e0"></div></form>`;
+    const form = document.querySelector('form')!;
+    const before = discoverFields(form);
+    // "Add another" that copies the last block, the way many sites do.
+    const copy = form.querySelector('.entry')!.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('input').forEach((input, i) => (input.id = `copy${i}`));
+    copy.querySelectorAll('label').forEach((label, i) => label.setAttribute('for', `copy${i}`));
+    form.appendChild(copy);
+    const after = discoverFields(form);
+    expect(after).toHaveLength(4);
+    expect(new Set(after.map((f) => f.uid)).size).toBe(4);
+    // The original fields keep theirs.
+    expect(after.slice(0, 2).map((f) => f.uid)).toEqual(before.map((f) => f.uid));
+    vi.restoreAllMocks();
+  });
 });

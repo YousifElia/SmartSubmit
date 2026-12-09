@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   MessageSquareText,
   RefreshCw,
+  Rss,
   Settings as SettingsIcon,
   Sparkles,
   UserRound,
@@ -19,6 +20,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { ResumesPage } from './pages/ResumesPage';
 import { AnswersPage } from './pages/AnswersPage';
 import { JobsPage } from './pages/JobsPage';
+import { FeedsPage } from './pages/FeedsPage';
 import { TailorPage } from './pages/TailorPage';
 import { ReferralsPage } from './pages/ReferralsPage';
 import { AiPage } from './pages/AiPage';
@@ -37,6 +39,7 @@ const NAV: NavItem[] = [
   { route: '/resumes', label: 'Resumes', icon: <FileText size={17} /> },
   { route: '/answers', label: 'Saved answers', icon: <MessageSquareText size={17} /> },
   { route: '/jobs', label: 'Applications', icon: <BriefcaseBusiness size={17} /> },
+  { route: '/feeds', label: 'Job lists', icon: <Rss size={17} /> },
   { route: '/referrals', label: 'Referrals', icon: <UsersRound size={17} /> },
   { route: '/ai', label: 'AI', icon: <Sparkles size={17} /> },
   { route: '/sync', label: 'Sync', icon: <RefreshCw size={17} /> },
@@ -56,6 +59,8 @@ function Page({ route, navigate }: { route: string; navigate: (r: string) => voi
       return <AnswersPage />;
     case 'jobs':
       return <JobsPage navigate={navigate} />;
+    case 'feeds':
+      return <FeedsPage navigate={navigate} />;
     case 'tailor':
       return <TailorPage jobId={arg} navigate={navigate} />;
     case 'referrals':

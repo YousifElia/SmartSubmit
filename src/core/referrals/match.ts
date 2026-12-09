@@ -49,6 +49,56 @@ export function referralsAt(company: string, referrals: Referral[]): Referral[] 
   return referrals.filter((r) => companyMatch(company, r.company) > 0);
 }
 
+/** Whether someone can be named as having referred the user: they did, or said they would. */
+export function canName(referral: Referral): boolean {
+  return referral.status === 'referred' || referral.status === 'agreed';
+}
+
+/**
+ * Who to name on an application at a company: someone who referred the user
+ * there, else someone who agreed to; the closest match to the company's name,
+ * then the most recent.
+ */
+export function referrerAt(company: string, referrals: Referral[]): Referral | null {
+  const ready = referralsAt(company, referrals).filter(canName);
+  ready.sort(
+    (a, b) =>
+      Number(b.status === 'referred') - Number(a.status === 'referred') ||
+      companyMatch(company, b.company) - companyMatch(company, a.company) ||
+      (b.askedAt ?? b.createdAt) - (a.askedAt ?? a.createdAt),
+  );
+  return ready[0] ?? null;
+}
+
+const PROGRESS: Referral['status'][] = ['referred', 'agreed', 'asked', 'to-ask', 'declined'];
+
+/** Sorts referrals furthest along first: referred, agreed, asked, to ask, declined. */
+export const byProgress = (a: Referral, b: Referral): number => PROGRESS.indexOf(a.status) - PROGRESS.indexOf(b.status);
+
+export interface CompanyReferrals {
+  company: string;
+  /** Who applications there name: someone who referred the user, or agreed to. */
+  put: Referral | null;
+  /** Everyone else saved there, furthest along first. */
+  others: Referral[];
+}
+
+/** Saved referrals by company, "Acme Robotics" and "Acme Robotics, Inc." together, A to Z. */
+export function groupByCompany(referrals: Referral[]): CompanyReferrals[] {
+  const groups = new Map<string, Referral[]>();
+  for (const r of referrals) {
+    const key = normalizeCompany(r.company) || r.company.trim().toLowerCase();
+    if (key) groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  return [...groups.values()]
+    .map((list) => {
+      const company = list[0]!.company.trim();
+      const put = referrerAt(company, list);
+      return { company, put, others: list.filter((r) => r !== put).sort(byProgress) };
+    })
+    .sort((a, b) => a.company.localeCompare(b.company));
+}
+
 const STOP = new Set(
   'a an and the of for to in at on with i ii iii iv intern internship interns co op coop student new grad graduate junior senior sr jr staff principal summer fall winter spring term contract temporary remote hybrid full part time'.split(' '),
 );

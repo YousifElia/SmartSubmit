@@ -50,14 +50,19 @@ export interface DiscoveryHooks {
 const TEXT_INPUT_TYPES = new Set(['text', 'email', 'tel', 'url', 'number', 'date', 'month', 'week', 'time', 'datetime-local', '']);
 const SKIP_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image', 'password', 'search', 'range', 'color']);
 
+/**
+ * Each control's id for this visit, kept by element rather than written on
+ * the page: an "Add another" that copies the last block, fields and all,
+ * must not hand the copies the same ids.
+ */
+const uids = new WeakMap<Element, string>();
 let uidCounter = 0;
-const UID_ATTR = 'data-smartsubmit-id';
 
 function uidFor(el: HTMLElement): string {
-  let uid = el.getAttribute(UID_ATTR);
+  let uid = uids.get(el);
   if (!uid) {
     uid = `ss${++uidCounter}`;
-    el.setAttribute(UID_ATTR, uid);
+    uids.set(el, uid);
   }
   return uid;
 }

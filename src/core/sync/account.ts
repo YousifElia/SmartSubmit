@@ -105,6 +105,9 @@ function checkNewPassword(email: string, password: string): void {
   if (normalizeEmail(password) === email) throw new SyncError('auth', 'Your password can’t be your email address.');
 }
 
+/** How often to recount what the account holds when syncs move nothing. */
+const COUNT_AGAIN_MS = 24 * 60 * 60 * 1000;
+
 const vaultKeyId = (vault: VaultRow): string | null => (vault.kdf as { keyId?: string } | null)?.keyId ?? null;
 
 export function createAccount(deps: AccountDeps) {
@@ -126,6 +129,18 @@ export function createAccount(deps: AccountDeps) {
     } catch (error) {
       return { ok: false, error: message(error) };
     }
+  }
+
+  /**
+   * What the account holds, so the person can see it is all there. Counted
+   * again only when a sync moved something, or a day after the last count:
+   * otherwise nothing on the server changed since.
+   */
+  async function holds(last: RemoteCounts | null | undefined, outcome: SyncOutcome, now = Date.now()): Promise<RemoteCounts> {
+    const moved = outcome.sent + outcome.received + outcome.files + outcome.unreadable > 0;
+    if (last && !moved && now - last.at < COUNT_AGAIN_MS) return { ...last, at: now };
+    const [items, files] = await Promise.all([backend.countRecords(), backend.listFiles()]);
+    return { items, files: files.length, at: now };
   }
 
   /** The record for this server, if this browser has one. */
@@ -439,9 +454,7 @@ export function createAccount(deps: AccountDeps) {
             return stop('The password was reset on another browser. Sign in with the new password to keep syncing.');
           }
           const { state, outcome } = await syncOnce({ backend, keys: await vaultKeys(dataKey), store }, record.sync, record.firstSync ?? 'normal');
-          // What the account now holds, so the person can see it is all there.
-          const [items, files] = await Promise.all([backend.countRecords(), backend.listFiles()]);
-          await deps.save({ ...record, sync: state, firstSync: null, error: '', remote: { items, files: files.length, at: Date.now() } });
+          await deps.save({ ...record, sync: state, firstSync: null, error: '', remote: await holds(record.remote, outcome) });
           return outcome;
         } catch (error) {
           if (error instanceof SyncError && error.kind === 'auth') return stop('You were signed out of sync. Sign in again to keep syncing.');
