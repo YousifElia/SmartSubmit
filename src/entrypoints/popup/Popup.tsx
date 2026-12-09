@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { LayoutDashboard, Wand2 } from 'lucide-react';
+import { LayoutDashboard, Rss, Wand2 } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { send, type PageStatus } from '@/core/messages';
 import { SITE_NAMES } from '@/core/sites';
+import * as db from '@/core/storage/db';
 import { Logo } from '@/ui/Logo';
 import { Button, Spinner } from '@/ui/kit';
 
@@ -12,6 +13,14 @@ export function Popup() {
   const [view, setView] = useState<View>({ state: 'loading' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // New postings on the followed job lists: what the count on the button means.
+  const [fresh, setFresh] = useState(0);
+
+  useEffect(() => {
+    void Promise.all([db.list('feeds'), db.getFeedsMeta()])
+      .then(([feeds, meta]) => setFresh(feeds.filter((r) => !r.data.paused).reduce((n, r) => n + (meta.byFeed[r.id]?.freshMatching ?? 0), 0)))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -63,6 +72,19 @@ export function Popup() {
           </>
         )}
         {error && <p className="text-xs text-red-600">{error}</p>}
+        {fresh > 0 && (
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-left text-[13px] font-medium text-brand-700 hover:bg-brand-100"
+            onClick={async () => {
+              await send('dashboard.open', { route: '/feeds' });
+              window.close();
+            }}
+          >
+            <Rss size={15} />
+            {fresh} new job{fresh === 1 ? '' : 's'} on your lists
+          </button>
+        )}
         <Button
           className="w-full"
           icon={<LayoutDashboard size={15} />}

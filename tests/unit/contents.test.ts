@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyEducation, emptyExperience, emptyProfile } from '@/core/defaults';
 import { accountContents, nothingToKeep } from '@/core/sync/contents';
-import type { Job, Referral, Resume } from '@/core/types';
+import type { Feed, Job, Referral, Resume } from '@/core/types';
 
 const job = (id: string, status: Job['status']): Job =>
   ({ id, key: id, site: 'greenhouse', url: '', title: 'Intern', company: 'Acme', location: '', description: '', blocks: [], capturedAt: 1, status, appliedAt: null, resumeRef: null, notes: '', score: null }) as Job;
@@ -29,6 +29,7 @@ describe('accountContents', () => {
       answers: [],
       tailored: [],
       referrals: [{ company: 'Acme' } as Referral, { company: 'acme ' } as Referral, { company: 'Initech' } as Referral],
+      feeds: [{ repo: 'SimplifyJobs/New-Grad-Positions' } as Feed],
       jobSiteAccount: { email: '', password: 'x' },
     });
     const by = Object.fromEntries(rows.map((r) => [r.key, r]));
@@ -41,12 +42,13 @@ describe('accountContents', () => {
     expect(by.jobs).toMatchObject({ count: 3, detail: '2 applied, 1 saved or started' });
     expect(by.answers).toMatchObject({ count: 0, detail: 'None yet', filled: false });
     expect(by.referrals).toMatchObject({ count: 3, detail: 'at 2 companies' });
+    expect(by.feeds).toMatchObject({ count: 1, detail: 'SimplifyJobs/New-Grad-Positions' });
     expect(by.jobsite).toMatchObject({ detail: 'Saved', filled: true });
     expect(nothingToKeep(rows)).toBe(false);
   });
 
   it('knows when there is nothing at all to keep', () => {
-    const rows = accountContents({ profile: emptyProfile(), resumes: [], jobs: [], answers: [], tailored: [], referrals: [], jobSiteAccount: null });
+    const rows = accountContents({ profile: emptyProfile(), resumes: [], jobs: [], answers: [], tailored: [], referrals: [], feeds: [], jobSiteAccount: null });
     expect(nothingToKeep(rows)).toBe(true);
     expect(rows.find((r) => r.key === 'about')?.detail).toBe('Not filled in yet');
   });

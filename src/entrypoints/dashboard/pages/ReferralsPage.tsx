@@ -3,13 +3,13 @@
  * and keep track of who said yes. People you know come from LinkedIn's own
  * export of your connections; SmartSubmit never visits LinkedIn for you.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ClipboardCopy, ExternalLink, Pencil, Plus, Sparkles, Trash2, Upload, UserRoundSearch, UsersRound } from 'lucide-react';
 import { AiError, clientFor } from '@/core/ai/providers';
 import { jobKeywords, matchResume, resumeText } from '@/core/jobs/keywords';
 import { educationByRecency } from '@/core/profile';
 import { fullName, linkedinSearches, readConnectionsFile } from '@/core/referrals/linkedin';
-import { connectionsAt, rankForRole, referralsAt, type Ranked } from '@/core/referrals/match';
+import { byProgress, connectionsAt, groupByCompany, rankForRole, referralsAt, referrerAt, type Ranked } from '@/core/referrals/match';
 import {
   CHANNELS,
   finishMessage,
@@ -465,9 +465,9 @@ function FindCard({ jobs, job, onJob, connections, referrals, profile }: {
 
 // ───────────────────────────── Saved ─────────────────────────────
 
-function ReferralForm({ initial, jobs, onClose }: { initial: Referral | null; jobs: Job[]; onClose: () => void }) {
+function ReferralForm({ initial, company = '', jobs, onClose }: { initial: Referral | null; company?: string; jobs: Job[]; onClose: () => void }) {
   const [draft, setDraft] = useState<Referral>(
-    initial ?? { id: newId(), name: '', company: '', title: '', linkedin: '', email: '', relationship: '', status: 'to-ask', jobIds: [], notes: '', askedAt: null, createdAt: Date.now() },
+    initial ?? { id: newId(), name: '', company, title: '', linkedin: '', email: '', relationship: '', status: 'to-ask', jobIds: [], notes: '', askedAt: null, createdAt: Date.now() },
   );
   const set = (patch: Partial<Referral>) => setDraft({ ...draft, ...patch });
   const atCompany = jobs.filter((j) => draft.company && referralsAt(j.company, [draft]).length > 0);
@@ -520,6 +520,137 @@ function ReferralForm({ initial, jobs, onClose }: { initial: Referral | null; jo
         <TextArea label="Notes" rows={3} value={draft.notes} onChange={(v) => set({ notes: v })} />
       </div>
     </Modal>
+  );
+}
+
+// ───────────────────────────── Who to put ─────────────────────────────
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-label={label}
+      icon={done ? <Check size={14} /> : <ClipboardCopy size={14} />}
+      onClick={async () => {
+        if (await copyText(text)) {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        }
+      }}
+    >
+      {done ? 'Copied' : 'Copy'}
+    </Button>
+  );
+}
+
+function WhoToPut({ referrals, jobs }: { referrals: Referral[]; jobs: Job[] }) {
+  const [company, setCompany] = useState('');
+  const [adding, setAdding] = useState<string | null>(null);
+  const query = company.trim();
+  const groups = useMemo(() => groupByCompany(referrals), [referrals]);
+  const at = useMemo(() => (query ? referralsAt(query, referrals).sort(byProgress) : []), [query, referrals]);
+  const put = useMemo(() => (query ? referrerAt(query, referrals) : null), [query, referrals]);
+  // Companies to pick from: where you have people, and where you're applying.
+  const known = useMemo(
+    () => [...new Set([...groups.map((g) => g.company), ...jobs.map((j) => j.company.trim())].filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [groups, jobs],
+  );
+
+  return (
+    <Card
+      title="Who to put, by company"
+      description="When an application asks who referred you, SmartSubmit fills in the person below for that company, with their email, and answers “Were you referred?” and “How did you hear about us?” to match. Someone is named once they’ve agreed to refer you, or have."
+    >
+      <div data-testid="who-to-put">
+        <TextField
+          label="Company you’re applying to"
+          placeholder="Type a company"
+          value={company}
+          onChange={setCompany}
+          list="who-to-put-companies"
+          autoComplete="off"
+        />
+        <datalist id="who-to-put-companies">
+          {known.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+
+        {query && (
+          <div className="mt-3" data-testid="who-to-put-answer" aria-live="polite">
+            {put ? (
+              <div className="rounded-xl bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">
+                <p>
+                  Put <strong>{put.name}</strong>
+                  {put.title && <span className="text-emerald-800"> · {put.title}</span>} at {put.company}.
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <Badge tone="green">{statusOf(put.status).label}</Badge>
+                  <span className="inline-flex items-center gap-1">
+                    {put.name}
+                    <CopyButton text={put.name} label={`Copy ${put.name}’s name`} />
+                  </span>
+                  {put.email ? (
+                    <span className="inline-flex items-center gap-1">
+                      {put.email}
+                      <CopyButton text={put.email} label={`Copy ${put.name}’s email`} />
+                    </span>
+                  ) : (
+                    <span className="text-emerald-800">No email saved for them.</span>
+                  )}
+                  {put.linkedin && (
+                    <a className="inline-flex items-center gap-1 font-medium hover:underline" href={put.linkedin} target="_blank" rel="noreferrer">
+                      LinkedIn <ExternalLink size={13} />
+                    </a>
+                  )}
+                </div>
+              </div>
+            ) : at.length > 0 ? (
+              <Notice tone="amber">
+                No one has agreed to refer you at {at[0]!.company} yet: {at.map((r) => `${r.name} (${statusOf(r.status).label.toLowerCase()})`).join(', ')}. Once someone
+                agrees, set them to “Agreed to refer” below and they’re named on your applications there.
+              </Notice>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3 text-[13px] text-slate-600">
+                <span>No one saved at {query} yet. Add someone who offered to refer you, or find someone you know there below.</span>
+                <Button size="sm" icon={<Plus size={14} />} onClick={() => setAdding(query)}>
+                  Add someone at {query}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {groups.length > 0 && (
+          <ul className="mt-5 divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200/70" aria-label="Who to put at each company">
+            {groups.map((g) => (
+              <li key={g.company} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-[13px]" data-testid="company-referrer">
+                <span className="w-44 shrink-0 font-semibold text-ink">{g.company}</span>
+                {g.put ? (
+                  <>
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium text-ink">{g.put.name}</span>
+                      {g.put.email && <span className="text-slate-500"> · {g.put.email}</span>}
+                    </span>
+                    <Badge tone="green">{statusOf(g.put.status).label}</Badge>
+                  </>
+                ) : (
+                  <span className="min-w-0 flex-1 text-slate-400">No one yet{g.others[0] ? ` · ${g.others[0].name}: ${statusOf(g.others[0].status).label.toLowerCase()}` : ''}</span>
+                )}
+                {g.others.length > (g.put ? 0 : 1) && (
+                  <span className="text-xs text-slate-400">
+                    +{g.others.length - (g.put ? 0 : 1)} more
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {adding !== null && <ReferralForm initial={null} company={adding} jobs={jobs} onClose={() => setAdding(null)} />}
+    </Card>
   );
 }
 
@@ -609,6 +740,12 @@ export function ReferralsPage({ jobId, navigate }: { jobId?: string; navigate: (
   const referralRecords = useCollection('referrals');
   const jobRecords = useCollection('jobs');
   const profile = useProfile();
+  // Opened for a job (from the panel, or a tracked application): go to finding someone there.
+  const finder = useRef<HTMLDivElement>(null);
+  const loaded = connections !== undefined && !!referralRecords && !!jobRecords && !!profile;
+  useEffect(() => {
+    if (loaded && jobId) finder.current?.scrollIntoView({ block: 'start' });
+  }, [loaded, jobId]);
 
   if (connections === undefined || !referralRecords || !jobRecords || !profile) return <Spinner className="h-6 w-6 text-slate-400" />;
   const jobs = jobRecords.map((r) => r.data).sort((a, b) => b.capturedAt - a.capturedAt);
@@ -617,10 +754,16 @@ export function ReferralsPage({ jobId, navigate }: { jobId?: string; navigate: (
 
   return (
     <>
-      <PageHeader title="Referrals" description="Find someone you know at the company, ask them for a referral, and keep track of who said yes." />
+      <PageHeader
+        title="Referrals"
+        description="Who to put down at each company when an application asks who referred you; finding someone you know there; and keeping track of who said yes."
+      />
       <div className="space-y-6">
+        <WhoToPut referrals={referrals} jobs={jobs} />
         <ConnectionsCard connections={connections} />
-        <FindCard jobs={jobs} job={job} onJob={(id) => navigate(`/referrals/${id}`)} connections={connections} referrals={referrals} profile={profile} />
+        <div ref={finder} className="scroll-mt-6">
+          <FindCard jobs={jobs} job={job} onJob={(id) => navigate(`/referrals/${id}`)} connections={connections} referrals={referrals} profile={profile} />
+        </div>
         <SavedReferrals referrals={referrals} jobs={jobs} />
       </div>
     </>

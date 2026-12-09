@@ -232,6 +232,33 @@ describe('classify: questions it must leave alone', () => {
   });
 });
 
+describe('classify: referrals', () => {
+  const cases: [string, FieldKey | null, Partial<FieldInfo>?][] = [
+    ['Who referred you?', 'referrerName'],
+    ['Referred by', 'referrerName'],
+    ["Referrer's name", 'referrerName'],
+    ['Referrer', 'referrerName'],
+    ['Name of the employee who referred you', 'referrerName'],
+    ['Employee referral name', 'referrerName'],
+    ['If you were referred by a current employee, please enter their full name', 'referrerName'],
+    ["Referrer's email", 'referrerEmail', { inputType: 'email' }],
+    ['Email of the person who referred you', 'referrerEmail'],
+    ['Referral email address', 'referrerEmail'],
+    ['Were you referred by a current employee?', 'wasReferred', choice()],
+    ['Did someone at Acme refer you?', 'wasReferred', choice('radio')],
+    ['Have you been referred for this position?', 'wasReferred', choice()],
+    ['Do you have an employee referral?', 'wasReferred', choice()],
+    ['Employee referral', 'wasReferred', { kind: 'checkbox', options: [] }],
+    // Not the person's own details, nor a referral question.
+    ['Referral source', 'howHeard', choice('select', ['LinkedIn', 'Employee Referral'])],
+    ['Reference name', null],
+    ['Would you like to refer a friend?', null, choice()],
+  ];
+  it.each(cases)('%s → %s', (label, expected, extra) => {
+    expect(keyOf(label, extra)).toBe(expected);
+  });
+});
+
 describe('classify: confidence', () => {
   it('is high for a tight label and lower for a guess from the name alone', () => {
     expect(classify(field('First Name'))!.confidence).toBeGreaterThanOrEqual(0.9);

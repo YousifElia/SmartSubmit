@@ -25,9 +25,9 @@ import {
   readValue,
   sleep,
 } from './fill';
-import { DEMOGRAPHIC_KEYS, type ControlKind, type FieldKey, type FillSource, type FillStatus } from './model';
+import { DEMOGRAPHIC_KEYS, REFERRAL_KEYS, type ControlKind, type FieldKey, type FillSource, type FillStatus } from './model';
 import { isPlaceholderOption, matchNumericRange, matchOption, matchOptions } from './options';
-import { profileValue, type ResolvedValue } from './values';
+import { profileValue, type Referrer, type ResolvedValue } from './values';
 import type { Snapshot } from '../messages';
 
 export interface EngineContext {
@@ -42,6 +42,8 @@ export interface EngineContext {
   account?: { email: string; password: string };
   /** The page signs in to, or creates, an account with the application system. */
   accountPage?: boolean;
+  /** Who referred the person at this job's company, from the Referrals page. */
+  referrer?: Referrer | null;
   /** Leave file inputs alone (used by read-only checks on live sites). */
   skipFiles?: boolean;
 }
@@ -72,6 +74,8 @@ interface Plan {
   confidence: number;
   answer: SavedAnswer | null;
   similarTo: string;
+  /** Why a flagged answer needs a look, when the usual wording doesn't fit. */
+  note?: string;
 }
 
 /** Confidence at or above which a profile match is entered without being flagged. */
@@ -208,6 +212,39 @@ function plan(field: FormField, ctx: EngineContext, groups: GroupCounter): Plan 
     return { source: 'resume', key: 'resumeText', value: { text: '', forms: [], certainty: 1 }, confidence: classified.confidence, answer: null, similarTo: '' };
   }
 
+  // Who referred the person depends on the company: an answer saved on another
+  // company's form is never reused.
+  if (classified && REFERRAL_KEYS.has(classified.key)) {
+    const value = profileValue(classified.key, snapshot.profile, {
+      field,
+      group: 0,
+      jobCountry: ctx.jobCountry,
+      demographics: snapshot.settings.autofill.demographics,
+      referrer: ctx.referrer,
+    });
+    const nobody = 'No one at this company is down as referring you on SmartSubmit’s Referrals page';
+    if (value) {
+      return {
+        source: 'profile',
+        key: classified.key,
+        value,
+        confidence: classified.confidence * value.certainty,
+        answer: null,
+        similarTo: '',
+        note: ctx.referrer ? undefined : `${nobody}. Change this if someone did.`,
+      };
+    }
+    return { key: classified.key, note: `${nobody}. Add whoever agreed to refer you, or did, to have this filled.` };
+  }
+
+  // Heard about the job through the referral, whatever the usual answer is.
+  if (classified?.key === 'howHeard' && ctx.referrer) {
+    const value = profileValue('howHeard', snapshot.profile, { field, group: 0, jobCountry: ctx.jobCountry, demographics: false, referrer: ctx.referrer });
+    if (value && value.text !== snapshot.profile.preferences.howHeard.trim()) {
+      return { source: 'profile', key: 'howHeard', value, confidence: classified.confidence, answer: null, similarTo: '' };
+    }
+  }
+
   // 1. An answer saved for exactly this question.
   if (saved?.exact) {
     return { source: 'saved', key: null, value: valueFromAnswer(saved.answer), confidence: 1, answer: saved.answer, similarTo: '' };
@@ -229,6 +266,7 @@ function plan(field: FormField, ctx: EngineContext, groups: GroupCounter): Plan 
       intlPhone: field.widget === 'intl-tel',
       account: ctx.account,
       accountPage: ctx.accountPage,
+      referrer: ctx.referrer,
     });
     if (value) {
       return {
@@ -455,7 +493,7 @@ async function fillOne(field: FormField, ctx: EngineContext, groups: GroupCounte
       planned.source === 'similar'
         ? `Reused your answer to “${planned.similarTo}”.`
         : flagged
-          ? 'Best guess from your profile. Please check it.'
+          ? (planned.note ?? 'Best guess from your profile. Please check it.')
           : '',
     answerId: planned.answer?.id ?? null,
     similarTo: planned.similarTo,
@@ -492,8 +530,11 @@ export function collectCandidates(fields: FormField[], results: FieldResult[], a
   for (const field of fields) {
     if (field.kind === 'file' || !field.label || !field.el.isConnected) continue;
     if (SENSITIVE.test(field.label) || CONSENT.test(field.label) || field.inputType === 'password') continue;
-    // The resume's text is pasted from the resume each time, not remembered.
-    if (field.inputType === 'textarea' && classify(field)?.key === 'resumeText') continue;
+    // The resume's text is pasted from the resume each time, not remembered;
+    // who referred you is kept per company on the Referrals page.
+    const known = classify(field)?.key;
+    if (field.inputType === 'textarea' && known === 'resumeText') continue;
+    if (known && REFERRAL_KEYS.has(known)) continue;
 
     const current = readValue(field);
     if (current === null) continue;

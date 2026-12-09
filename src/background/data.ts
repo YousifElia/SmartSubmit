@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { makeAnswer, normalizeQuestion } from '@/core/autofill/answers';
 import type { Handlers, Snapshot } from '@/core/messages';
-import { connectionsAt, referralsAt } from '@/core/referrals/match';
+import { connectionsAt, referralsAt, referrerAt } from '@/core/referrals/match';
 import { ACCOUNT_SITES, siteFromHost } from '@/core/sites';
 import * as db from '@/core/storage/db';
 import type { SavedAnswer } from '@/core/types';
@@ -77,6 +77,10 @@ export const dataHandlers = {
     const order = ['referred', 'agreed', 'asked', 'to-ask', 'declined'] as const;
     const best = order.find((status) => saved.some((r) => r.status === status)) ?? null;
     return { people: connections ? connectionsAt(company, connections.items).length : 0, saved: saved.length, best };
+  },
+  'referrals.referrer': async ({ company }) => {
+    const found = referrerAt(company, (await db.list('referrals')).map((r) => r.data));
+    return found ? { name: found.name.trim(), email: found.email.trim() } : null;
   },
   'panel.hideHost': async ({ host }) => {
     const settings = await db.getSettings();

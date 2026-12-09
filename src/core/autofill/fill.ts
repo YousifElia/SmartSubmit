@@ -216,6 +216,15 @@ function realOptions(options: OptionEl[]): OptionEl[] {
   return options.filter((o) => !NO_RESULTS.test(o.text) && !isPlaceholderOption(o.text));
 }
 
+/** What an open list shows when it offers nothing until something is typed (not "Loading…"). */
+const SAYS_EMPTY = /^(no (options|results|matches|location)|type to search|start typing|begin typing)/i;
+
+/** The list is open and says it has nothing to offer yet: time to type, not to wait. */
+function listSaysEmpty(field: FormField): boolean {
+  const shown = comboOptions(field);
+  return shown.length > 0 && shown.every((o) => SAYS_EMPTY.test(o.text));
+}
+
 function openCombo(field: FormField): void {
   const input = field.el;
   if (field.widget === 'react-select') {
@@ -297,13 +306,16 @@ export async function fillCombobox(field: FormField, value: ComboFill): Promise<
     return match ? { option: options[match.index]!, match } : null;
   };
 
+  // A list that searches as you type opens saying so: go straight to typing.
+  const opened = () => read() ?? (listSaysEmpty(field) ? ('empty' as const) : null);
   openCombo(field);
-  let options = await waitFor(read, 600);
-  if (!options && field.widget === 'react-select') {
+  let first = await waitFor(opened, 600);
+  if (!first && field.widget === 'react-select') {
     // Already focused from an earlier interaction: a second press opens it.
     openCombo(field);
-    options = await waitFor(read, 400);
+    first = await waitFor(opened, 400);
   }
+  let options = first === 'empty' ? null : first;
   // A long static list (countries, schools) is quicker and safer to search than to scan.
   if (options && options.length <= 400) pick = choose(options, 0.7);
 

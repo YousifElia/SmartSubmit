@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { test as base, chromium, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, chromium, expect, type BrowserContext, type Page } from '@playwright/test';
 import { defaultSettings } from '../../src/core/defaults';
 import type { Profile, Resume, ResumeDoc, SavedAnswer, Settings } from '../../src/core/types';
 
@@ -262,7 +262,7 @@ export interface LaunchOptions {
 }
 
 /** Launch Chromium with the built extension in a fresh profile. */
-export async function launchApp(options: LaunchOptions = {}): Promise<{ app: App; close: () => Promise<void> }> {
+export async function launchApp(options: LaunchOptions = {}): Promise<{ app: App; problems: string[]; close: () => Promise<void> }> {
   const profileDir = mkdtempSync(join(tmpdir(), 'smartsubmit-e2e-'));
   const network = new Set(options.network ?? []);
   const proxy = network.size > 0 && process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } : undefined;
@@ -295,8 +295,23 @@ export async function launchApp(options: LaunchOptions = {}): Promise<{ app: App
     }
   });
 
+  // Errors thrown or logged by pages and the background fail the test: they
+  // are how a broken list (React's duplicate keys) or a missed rejection shows.
+  const problems: string[] = [];
+  const note = (where: string, text: string) => {
+    // Requests the replicas block on purpose.
+    if (!/Failed to load resource|net::ERR_/.test(text)) problems.push(`${where}: ${text.slice(0, 500)}`);
+  };
+  const watch = (page: Page) => {
+    page.on('pageerror', (error) => note(page.url(), error.stack ?? error.message));
+    page.on('console', (message) => message.type() === 'error' && note(page.url(), message.text()));
+  };
+  context.pages().forEach(watch);
+  context.on('page', watch);
+
   let [worker] = context.serviceWorkers();
   worker ??= await context.waitForEvent('serviceworker', { timeout: 20_000 });
+  worker.on('console', (message) => message.type() === 'error' && note('background', message.text()));
   const extensionId = worker.url().split('/')[2]!;
 
   // Installing opens the dashboard on the setup screen; reuse that tab.
@@ -311,6 +326,7 @@ export async function launchApp(options: LaunchOptions = {}): Promise<{ app: App
 
   return {
     app: new App(context, extensionId, dashboard),
+    problems,
     close: async () => {
       await context.close();
       rmSync(profileDir, { recursive: true, force: true });
@@ -321,9 +337,10 @@ export async function launchApp(options: LaunchOptions = {}): Promise<{ app: App
 export const test = base.extend<{ app: App }>({
   // eslint-disable-next-line no-empty-pattern
   app: async ({}, use) => {
-    const { app, close } = await launchApp();
+    const { app, problems, close } = await launchApp();
     await use(app);
     await close();
+    expect(problems, 'errors from a page or the background').toEqual([]);
   },
 });
 

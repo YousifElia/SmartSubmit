@@ -3,6 +3,7 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { serve, type Handlers } from '@/core/messages';
 import { aiHandlers } from '@/background/ai';
 import { dataHandlers } from '@/background/data';
+import { feedHandlers, startFeeds } from '@/background/feeds';
 import { fileHandlers } from '@/background/files';
 import { jobHandlers } from '@/background/jobs';
 import { pageHandlers } from '@/background/page';
@@ -32,9 +33,11 @@ export default defineBackground({
       ...jobHandlers,
       ...aiHandlers,
       ...syncHandlers,
+      ...feedHandlers,
     };
     serve(handlers);
     startSyncSchedule();
+    startFeeds();
     // Job site sign-in details saved by 0.2.0 move into the synced account record.
     void db.moveJobSiteAccount().catch(() => undefined);
   },

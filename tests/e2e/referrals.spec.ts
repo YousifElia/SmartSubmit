@@ -138,5 +138,24 @@ test.describe('Referrals', () => {
     await expect(page.getByTestId('saved-at-company')).toContainText('Taylor Brooks');
     await expect(page.getByTestId('saved-at-company')).toContainText('Referred me');
     expect((await records<Referral>(app, 'referrals'))[0]).toMatchObject({ relationship: 'Former coworker', status: 'referred', jobIds: [job.id] });
+
+    // Who to put at each company: Taylor at Acme Robotics, however it's written.
+    const who = page.getByTestId('who-to-put');
+    await expect(who.getByTestId('company-referrer')).toContainText('Taylor Brooks');
+    const lookup = who.getByLabel('Company you’re applying to');
+    await lookup.fill('Acme Robotics, Inc.');
+    await expect(who.getByTestId('who-to-put-answer')).toContainText('Put Taylor Brooks');
+    await lookup.fill('Globex');
+    await expect(who.getByTestId('who-to-put-answer')).toContainText('No one saved at Globex yet');
+    await who.getByRole('button', { name: 'Add someone at Globex' }).click();
+    await expect(page.getByRole('dialog', { name: 'Add a referral' }).getByLabel('Company')).toHaveValue('Globex');
+    await page.getByRole('dialog', { name: 'Add a referral' }).getByRole('button', { name: 'Cancel' }).click();
+
+    // Applications to Acme Robotics now name Taylor.
+    const again = await app.open(PAGES.greenhouse);
+    await app.autofill(again);
+    const state = await again.evaluate(() => (window as unknown as { __state: Record<string, unknown> }).__state);
+    expect(state.question_1011).toBe('Taylor Brooks');
+    expect(state.question_1004).toBe('Referred by Taylor Brooks');
   });
 });

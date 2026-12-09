@@ -159,6 +159,35 @@ describe('profileValue', () => {
   });
 });
 
+describe('profileValue: referrals', () => {
+  const referrer = { name: 'Jordan Lee', email: 'jordan@acme.example' };
+
+  it('names whoever referred you at this company, and only then says you were referred', () => {
+    expect(value('referrerName', field('Who referred you?'), { referrer })?.text).toBe('Jordan Lee');
+    expect(value('referrerEmail', field('Referrer email'), { referrer })?.text).toBe('jordan@acme.example');
+    expect(value('wasReferred', field('Were you referred?', { kind: 'radio', options: ['Yes', 'No'] }), { referrer })).toMatchObject({ text: 'Yes', checked: true });
+    expect(value('referrerName', field('Who referred you?'))).toBeNull();
+    // No one saved there: "No", but not sure enough to fill without a check.
+    const none = value('wasReferred', field('Were you referred?', { kind: 'radio', options: ['Yes', 'No'] }));
+    expect(none).toMatchObject({ text: 'No', checked: false });
+    expect(none!.certainty).toBeLessThan(0.8);
+    expect(value('referrerEmail', field('Referrer email'), { referrer: { name: 'Jordan Lee', email: '' } })).toBeNull();
+  });
+
+  it('answers how you heard with the referral when someone referred you', () => {
+    const p = profile();
+    p.preferences.howHeard = 'LinkedIn';
+    const heard = (f: FieldInfo, referred: boolean) => profileValue('howHeard', p, { field: f, group: 0, jobCountry: '', demographics: true, referrer: referred ? referrer : null })?.text;
+    const options = ['Select…', 'LinkedIn', 'Agency referral', 'Employee Referral', 'Job board'];
+    expect(heard(field('How did you hear about us?', { kind: 'select', options }), true)).toBe('Employee Referral');
+    expect(heard(field('How did you hear about us?', { kind: 'select', options }), false)).toBe('LinkedIn');
+    expect(heard(field('How did you hear about us?', { kind: 'select', options: ['LinkedIn', 'Referral', 'Other'] }), true)).toBe('Referral');
+    // No referral among the choices: the usual answer.
+    expect(heard(field('How did you hear about us?', { kind: 'select', options: ['LinkedIn', 'Indeed'] }), true)).toBe('LinkedIn');
+    expect(heard(field('How did you hear about this job?'), true)).toBe('Referred by Jordan Lee');
+  });
+});
+
 describe('countryInQuestion', () => {
   it('finds the country a question names', () => {
     expect(countryInQuestion('Are you authorized to work in the United States?')).toBe('US');

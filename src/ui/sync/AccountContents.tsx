@@ -8,14 +8,7 @@ import * as db from '@/core/storage/db';
 import { accountContents, nothingToKeep } from '@/core/sync/contents';
 import { cx, Notice, Spinner } from '../kit';
 import { useCollection, useLive } from '../hooks';
-
-function ago(at: number): string {
-  const minutes = Math.round((Date.now() - at) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours} hour${hours === 1 ? '' : 's'} ago` : new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
+import { ago } from '../time';
 
 export function AccountContents({ status }: { status: SyncStatus }) {
   const profile = useLive(
@@ -31,7 +24,8 @@ export function AccountContents({ status }: { status: SyncStatus }) {
   const answers = useCollection('answers');
   const tailored = useCollection('tailored');
   const referrals = useCollection('referrals');
-  if (!profile || jobSiteAccount === undefined || !resumes || !jobs || !answers || !tailored || !referrals) {
+  const feeds = useCollection('feeds');
+  if (!profile || jobSiteAccount === undefined || !resumes || !jobs || !answers || !tailored || !referrals || !feeds) {
     return <Spinner className="h-5 w-5 text-slate-400" />;
   }
 
@@ -43,6 +37,7 @@ export function AccountContents({ status }: { status: SyncStatus }) {
     answers: answers.map((r) => r.data),
     tailored: tailored.map((r) => r.data),
     referrals: referrals.map((r) => r.data),
+    feeds: feeds.map((r) => r.data),
   });
   const ready = status.state === 'ready';
   const empty = nothingToKeep(rows);
@@ -86,8 +81,8 @@ export function AccountContents({ status }: { status: SyncStatus }) {
         ))}
       </ul>
       <p className="text-xs leading-relaxed text-slate-500">
-        Kept on this browser only: your LinkedIn connections (other people’s details), the AI, autofill and panel settings, and the sync server
-        itself.
+        Kept on this browser only: your LinkedIn connections (other people’s details), what each job list held at its last check (every browser
+        checks for itself), the AI, autofill, panel and notification settings, and the sync server itself.
       </p>
     </section>
   );

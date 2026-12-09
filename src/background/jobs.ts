@@ -1,9 +1,10 @@
+import { browser } from 'wxt/browser';
 import type { FilePayload, Handlers, JobPatch, ResumeRef } from '@/core/messages';
 import type { JobCapture } from '@/core/jobs/extract';
 import { jobKeywords, matchResume, resumeText, type MatchReport } from '@/core/jobs/keywords';
 import { jobFileName, renderJobPdf } from '@/core/pdf/jobTemplate';
 import * as db from '@/core/storage/db';
-import type { Job, JobStatus, RichBlock } from '@/core/types';
+import type { Job, JobStatus, Rec, RichBlock } from '@/core/types';
 import { bytesToBase64 } from '@/core/util/base64';
 import { deepEqual } from '@/core/util/equal';
 import { newId } from '@/core/util/id';
@@ -12,8 +13,52 @@ import { loadFonts } from './fonts';
 /** How far along an application is. Rejected and withdrawn are final. */
 const RANK: Record<JobStatus, number> = { saved: 0, started: 1, applied: 2, interviewing: 3, offer: 4, rejected: 5, withdrawn: 5 };
 
+// Reading every job to find one gets slow with hundreds tracked (each holds
+// its description), so the background keeps which id has which key: read once,
+// then kept current as jobs change, whoever changes them (a page, sync).
+const JOB_PREFIX = 'r/jobs/';
+let ids: Map<string, string> | null = null;
+let reading: Promise<Map<string, string>> | null = null;
+let changes = 0;
+
+function onJobsChanged(changed: Record<string, { newValue?: unknown }>, area: string): void {
+  if (area !== 'local') return;
+  for (const [storageKey, change] of Object.entries(changed)) {
+    if (!storageKey.startsWith(JOB_PREFIX)) continue;
+    changes++;
+    if (!ids) continue;
+    const id = storageKey.slice(JOB_PREFIX.length);
+    for (const [key, at] of ids) if (at === id) ids.delete(key);
+    const rec = change.newValue as Rec<Job> | undefined;
+    if (rec && !rec.deleted && rec.data?.key) ids.set(rec.data.key, id);
+  }
+}
+
+async function jobIds(): Promise<Map<string, string>> {
+  if (!browser.storage.onChanged.hasListener(onJobsChanged)) {
+    browser.storage.onChanged.addListener(onJobsChanged);
+    ids = null;
+  }
+  if (ids) return ids;
+  reading ??= (async () => {
+    const before = changes;
+    const map = new Map<string, string>();
+    try {
+      for (const r of await db.list('jobs')) map.set(r.data.key, r.id);
+      // Keep it only if no job changed while it was being read.
+      if (changes === before) ids = map;
+      return map;
+    } finally {
+      reading = null;
+    }
+  })();
+  return reading;
+}
+
 export async function findJobByKey(key: string): Promise<Job | null> {
-  return (await db.list('jobs')).find((r) => r.data.key === key)?.data ?? null;
+  const id = (await jobIds()).get(key);
+  const job = id ? await db.get('jobs', id) : null;
+  return job?.key === key ? job : null;
 }
 
 export async function upsertJob(capture: JobCapture, status?: JobStatus, resume?: ResumeRef | null): Promise<Job> {

@@ -84,6 +84,35 @@ describe('sync account', () => {
     for (const plain of ['Avery', 'May 2027', PASSWORD, 'answers']) expect(stored).not.toContain(plain);
   });
 
+  it('counts what the account holds when a sync moves something, not after every sync', async () => {
+    let counted = 0;
+    const client = browsers.server.client;
+    browsers.server.client = () => {
+      const backend = client();
+      const count = backend.countRecords;
+      backend.countRecords = () => (counted++, count());
+      return backend;
+    };
+    const a = await browsers.on('A');
+    await db.put('answers', 'a1', answer('a1', 'May 2027'));
+    expect(await a.signUp(EMAIL, PASSWORD)).toEqual(ok);
+    await a.syncNow();
+    expect(counted).toBe(1);
+    expect((await a.status()).remote).toMatchObject({ items: 1, files: 0 });
+
+    // Nothing to send or receive: the count stands, as of now.
+    const before = (await a.status()).remote!.at;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await a.syncNow();
+    expect(counted).toBe(1);
+    expect((await a.status()).remote!.at).toBeGreaterThan(before);
+
+    await db.put('answers', 'a2', answer('a2', 'TypeScript'));
+    await a.syncNow();
+    expect(counted).toBe(2);
+    expect((await a.status()).remote).toMatchObject({ items: 2 });
+  });
+
   it('refuses weak passwords and malformed emails', async () => {
     const a = await browsers.on('A');
     expect(await a.signUp(EMAIL, 'short')).toMatchObject({ ok: false, error: expect.stringMatching(/at least 10/) });

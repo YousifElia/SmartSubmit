@@ -34,9 +34,12 @@ export function useLive<T>(
 
   useEffect(() => {
     let alive = true;
+    // Only the latest read counts: an older one finishing last would show stale data.
+    let latest = 0;
     const refresh = () => {
+      const mine = ++latest;
       void loadRef.current().then((v) => {
-        if (alive) setValue(v);
+        if (alive && mine === latest) setValue(v);
       });
     };
     refresh();

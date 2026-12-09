@@ -41,6 +41,8 @@ export default defineConfig({
     // Requested at runtime only, and only for the single origin involved, when
     // you point the local-model setting at a machine other than localhost.
     optional_host_permissions: ['*://*/*'],
+    // Asked for only when you turn on notifications for new jobs on your lists.
+    optional_permissions: ['notifications'],
     action: { default_title: 'SmartSubmit' },
     ...(browser === 'firefox'
       ? {

@@ -13,6 +13,8 @@ import {
 } from '@/core/autofill/engine';
 import { addEntries, countEntries, findAddButtons, type EntryNeed } from '@/core/autofill/expand';
 import { discoverFields, type FormField } from '@/core/autofill/fields';
+import { classify } from '@/core/autofill/classify';
+import { REFERRAL_KEYS } from '@/core/autofill/model';
 import { captureJob as captureFromPage, jobCountry, postingKey, type JobCapture } from '@/core/jobs/extract';
 import type { MatchReport } from '@/core/jobs/keywords';
 import { send, type ReferralSummary, type ResumeRef, type Snapshot, type TailorPreview, type TailorRequest, type TailorResult, type TailorStrength } from '@/core/messages';
@@ -128,6 +130,8 @@ export class Controller {
   };
   getState = (): PanelState => this.state;
   private set(patch: Partial<PanelState>): void {
+    // Nothing new: no re-render.
+    if ((Object.keys(patch) as (keyof PanelState)[]).every((k) => Object.is(this.state[k], patch[k]))) return;
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((l) => l());
   }
@@ -161,6 +165,7 @@ export class Controller {
 
   setOpen(open: boolean): void {
     this.set({ open, notice: '' });
+    if (open && this.state.phase === 'done') this.refreshCandidates();
     if (open) {
       void this.loadSnapshot()
         .then(() => this.captureJob())
@@ -535,17 +540,29 @@ export class Controller {
     };
     if (need.experience + need.education + need.languages === 0) return 0;
     const root = this.formRoot() ?? this.doc.body;
+    // Waiting for a new block polls the count: read the form again only once
+    // the page has changed, not on every poll.
+    let counted: EntryNeed | null = null;
+    const changes = new MutationObserver(() => (counted = null));
+    changes.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'] });
     const count = (): EntryNeed => {
+      if (counted) return counted;
       const seen = countEntries(this.scan());
       const own = this.adapter.countEntries?.(root);
-      if (!own) return seen;
-      return {
-        experience: Math.max(seen.experience, own.experience),
-        education: Math.max(seen.education, own.education),
-        languages: Math.max(seen.languages, own.languages),
-      };
+      counted = own
+        ? {
+            experience: Math.max(seen.experience, own.experience),
+            education: Math.max(seen.education, own.education),
+            languages: Math.max(seen.languages, own.languages),
+          }
+        : seen;
+      return counted;
     };
-    return addEntries(need, count, () => findAddButtons(root));
+    try {
+      return await addEntries(need, count, () => findAddButtons(root));
+    } finally {
+      changes.disconnect();
+    }
   }
 
   /** `auto`: started by itself when the form appeared, not by a press of Autofill. */
@@ -574,6 +591,12 @@ export class Controller {
       // for only now, and only when someone pressed Autofill.
       const accountPage = fields.some((f) => f.inputType === 'password');
       const account = accountPage && !options.auto ? ((await send('account.credentials').catch(() => null)) ?? undefined) : undefined;
+      // Who referred you at this company, asked for only when the form asks.
+      const asksReferral = !!company && fields.some((f) => {
+        const key = f.adapterKey ?? classify(f)?.key;
+        return key === 'howHeard' || (!!key && REFERRAL_KEYS.has(key));
+      });
+      const referrer = asksReferral ? await send('referrals.referrer', { company: company! }).catch(() => null) : null;
       const results = await autofill(
         fields,
         {
@@ -590,6 +613,7 @@ export class Controller {
           resumeText: async () => (ref ? send('resume.text', { kind: ref.kind, id: ref.id }) : null),
           account,
           accountPage,
+          referrer,
         },
         {
           onProgress: (done, total, latest) => {
@@ -640,14 +664,25 @@ export class Controller {
 
   private startWatching(): void {
     if (this.watch) return;
+    for (const type of TOUCH_EVENTS) this.doc.addEventListener(type, this.touched, true);
     this.watch = setInterval(() => {
-      if (this.state.open && this.state.phase === 'done') this.refreshCandidates();
+      // Only while the panel is open on the tab in view, and for a few seconds
+      // after the person last typed or picked something.
+      if (!this.state.open || this.state.phase !== 'done' || this.doc.hidden) return;
+      if (Date.now() - this.touchedAt < 5000) this.refreshCandidates();
     }, 1500);
   }
+
+  /** When the person last typed, clicked or picked something on the page. */
+  private touchedAt = 0;
+  private readonly touched = (): void => {
+    this.touchedAt = Date.now();
+  };
 
   dispose(): void {
     if (this.watch) clearInterval(this.watch);
     this.watch = null;
+    for (const type of TOUCH_EVENTS) this.doc.removeEventListener(type, this.touched, true);
     this.submitWatch?.();
     this.submitWatch = null;
     clearHighlights(this.doc);
@@ -703,6 +738,9 @@ export class Controller {
     void send('dashboard.open', { route }).catch(() => undefined);
   }
 }
+
+/** What the person does on the page that can change an answer. */
+const TOUCH_EVENTS = ['input', 'change', 'click', 'keydown', 'focusout'] as const;
 
 async function copyToClipboard(text: string, doc: Document): Promise<void> {
   try {
