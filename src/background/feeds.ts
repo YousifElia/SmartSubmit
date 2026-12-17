@@ -59,17 +59,22 @@ async function download(url: string): Promise<string> {
   return response.text();
 }
 
-/** The list's file and its text: the file named, or the repository's README. */
+/** The list's file and its text: the file named, or the README of the repository or of the folder. */
 async function locate(source: FeedSource): Promise<{ path: string; text: string }> {
   if (source.path) return { path: source.path, text: await download(rawUrl(source)) };
+  const folder = source.folder ? `${source.folder}/` : '';
   for (const name of README_NAMES) {
     try {
-      return { path: name, text: await download(rawUrl(source, name)) };
+      return { path: folder + name, text: await download(rawUrl(source, folder + name)) };
     } catch (error) {
       if (!(error instanceof ListProblem) || !/no such file/.test(error.message)) throw error;
     }
   }
-  throw new ListProblem(`GitHub has no public repository ${source.repo} with a README. Check the name, or paste the link to the file with the list.`);
+  throw new ListProblem(
+    folder
+      ? `GitHub has no README in ${source.folder} of ${source.repo}. Check the link, or paste the link to the file with the list.`
+      : `GitHub has no public repository ${source.repo} with a README. Check the name, or paste the link to the file with the list.`,
+  );
 }
 
 // One check, addition or change at a time.
@@ -168,7 +173,7 @@ async function notify(found: { feed: Feed; added: Posting[] }[]): Promise<void> 
 
 async function addFeed(input: string): Promise<Feed> {
   const source = parseFeedInput(input);
-  if (!source) throw new Error('Enter a GitHub repository as owner/name, or paste a link to it or to the file with the list.');
+  if (!source) throw new Error('Enter a GitHub repository as owner/name, or paste a link to it, or to the file or folder with the list.');
   return queued(() =>
     keepAwake(async () => {
       const { path, text } = await locate(source);

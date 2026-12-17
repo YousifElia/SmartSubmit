@@ -180,6 +180,35 @@ describe('reading job lists', () => {
     expect(keyOf('A', 'B')).toBe(keyOf(' a ', 'b'));
     expect(keyOf('A', 'B')).not.toBe(keyOf('A', 'C'));
   });
+
+  it('keeps reading past a character that does not exist', () => {
+    expect(cellText('Acme &#99999999; &#x110000; &#65;')).toBe('Acme &#99999999; &#x110000; A');
+    const list = MARKDOWN_LIST.replace('Software Intern', 'Software &#99999999; Intern');
+    expect(parseListing(list, Date.UTC(2026, 3, 1)).map((p) => p.title)).toEqual(['Software &#99999999; Intern', 'Firmware Intern']);
+  });
+
+  it('reads a list saved with Windows line endings, section by section', () => {
+    const header = '| Company | Role | Location | Application/Link | Date Posted |\n| --- | --- | --- | --- | --- |';
+    const row = (company: string, title: string) => `| ${company} | ${title} | Austin, TX | <a href="https://${company.toLowerCase()}.example/${title.length}">Apply</a> | Mar 01 |`;
+    const software = Array.from({ length: 30 }, (_, k) => row('Vandelay', `Software Intern ${'I'.repeat(k + 1)}`));
+    const list = `## Software Engineering\n\n${header}\n${software.join('\n')}\n\n## Hardware\n\n${header}\n${row('Initech', 'FPGA Intern')}\n`;
+    const unix = parseListing(list, Date.UTC(2026, 3, 1));
+    expect(unix).toHaveLength(31);
+    expect(unix.at(0)!.category).toBe('Software Engineering');
+    expect(unix.at(-1)).toMatchObject({ title: 'FPGA Intern', category: 'Hardware' });
+    expect(parseListing(list.replace(/\n/g, '\r\n'), Date.UTC(2026, 3, 1))).toEqual(unix);
+  });
+
+  it('only links to web addresses', () => {
+    const postings = parseSimplifyListings([
+      { id: 'a1', company_name: 'Northwind', title: 'SWE Intern', url: 'javascript:alert(1)' },
+      { id: 'a2', company_name: 'Initech', title: 'SWE Intern', url: 'data:text/html,hi' },
+      { id: 'a3', company_name: 'Globex', title: 'SWE Intern', url: ' HTTPS://globex.example/3 ' },
+    ]);
+    expect(postings.map((p) => [p.company, p.url])).toEqual([['Globex', 'https://globex.example/3']]);
+    const table = '| Company | Role | Location | Link |\n|---|---|---|---|\n| Acme | Intern | Remote | <a href="javascript:alert(1)">Apply</a> |\n';
+    expect(parseListing(table, NOW).map((p) => [p.company, p.url])).toEqual([['Acme', '']]);
+  });
 });
 
 describe('following a list', () => {
@@ -190,6 +219,7 @@ describe('following a list', () => {
     expect(parseFeedInput('https://github.com/o/n/blob/dev/README-Off-Season.md')).toEqual({ repo: 'o/n', branch: 'dev', path: 'README-Off-Season.md' });
     expect(parseFeedInput('https://github.com/o/n/blob/HEAD/lists/2027.md')).toEqual({ repo: 'o/n', branch: '', path: 'lists/2027.md' });
     expect(parseFeedInput('https://github.com/o/n/tree/main')).toEqual({ repo: 'o/n', branch: 'main', path: '' });
+    expect(parseFeedInput('https://github.com/o/n/tree/main/lists/2027')).toEqual({ repo: 'o/n', branch: 'main', path: '', folder: 'lists/2027' });
     expect(parseFeedInput('https://raw.githubusercontent.com/o/n/refs/heads/dev/.github/scripts/listings.json')).toEqual({ repo: 'o/n', branch: 'dev', path: '.github/scripts/listings.json' });
     expect(parseFeedInput('git@github.com:o/n.git')).toEqual({ repo: 'o/n', branch: '', path: '' });
     for (const bad of ['', 'hello', 'o/n/x', 'https://gitlab.com/o/n', 'https://github.com/o', '../x', 'https://raw.githubusercontent.com/o/n/main']) {
@@ -206,6 +236,8 @@ describe('following a list', () => {
     expect(pageUrl(other)).toBe('https://github.com/o/n/blob/dev/Off Season.md');
     expect(feedName(readme)).toBe('o/n');
     expect(feedName(other)).toBe('o/n · Off Season.md');
+    expect(feedName({ repo: 'o/n', branch: '', path: 'lists/README.md' })).toBe('o/n · lists');
+    expect(feedName({ repo: 'o/n', branch: '', path: '' })).toBe('o/n');
   });
 
   const posting = (key: string, extra: Partial<Posting> = {}): Posting => ({
@@ -354,6 +386,14 @@ describe('checking lists in the background', () => {
     // Tracking it twice keeps one record.
     await call('feeds.track', { feedId: feed.id, key: globex.key });
     expect(await db.list('jobs')).toHaveLength(1);
+  });
+
+  it('reads the README in a folder someone links to', async () => {
+    const { call } = await background();
+    files['https://raw.githubusercontent.com/acme/jobs/main/2027/README.md'] = ROWS.join('\n');
+    const feed = await call('feeds.add', { input: 'https://github.com/acme/jobs/tree/main/2027' });
+    expect(feed).toMatchObject({ repo: 'acme/jobs', branch: 'main', path: '2027/README.md' });
+    await expect(call('feeds.add', { input: 'https://github.com/acme/jobs/tree/main/2028' })).rejects.toThrow(/no README in 2028 of acme\/jobs/);
   });
 
   it('says what went wrong, and keeps what it had', async () => {

@@ -16,13 +16,15 @@ export interface FeedSource {
   repo: string;
   branch: string;
   path: string;
+  /** From a link to a folder: the README to read is in it. */
+  folder?: string;
 }
 
 const NAME = /^[A-Za-z0-9_.-]+$/;
 
 /**
  * Read what someone pasted: "owner/name", a github.com link to the
- * repository, a branch or a file, or a raw.githubusercontent.com link.
+ * repository, a branch, a folder or a file, or a raw.githubusercontent.com link.
  */
 export function parseFeedInput(input: string): FeedSource | null {
   let text = input.trim();
@@ -54,6 +56,7 @@ export function parseFeedInput(input: string): FeedSource | null {
 
   let branch = '';
   let path = '';
+  let folder = '';
   if (raw) {
     // raw.githubusercontent.com/<owner>/<name>/<branch>/<path>
     branch = parts[2] ?? '';
@@ -64,13 +67,16 @@ export function parseFeedInput(input: string): FeedSource | null {
     }
     if (!path) return null;
   } else if (parts[2] === 'blob' || parts[2] === 'tree' || parts[2] === 'raw') {
-    // github.com/<owner>/<name>/blob/<branch>/<path>; a branch with a slash in
-    // its name can't be told apart from a folder, so the first part is taken.
+    // github.com/<owner>/<name>/blob/<branch>/<path>, or tree/<branch>/<folder>;
+    // a branch with a slash in its name can't be told apart from a folder, so
+    // the first part is taken.
     branch = parts[3] ?? '';
-    path = parts.slice(4).join('/');
+    const rest = parts.slice(4).join('/');
+    if (parts[2] === 'tree') folder = rest;
+    else path = rest;
   }
   if (branch === 'HEAD') branch = '';
-  return { repo, branch, path };
+  return folder ? { repo, branch, path, folder } : { repo, branch, path };
 }
 
 /** The file's address on GitHub's raw-content host. */
@@ -90,9 +96,10 @@ export function pageUrl(source: FeedSource): string {
   return `${base}/blob/${source.branch || 'HEAD'}/${source.path}`;
 }
 
-/** How a list is named on the page: the repository, and the file when it isn't the README. */
+/** How a list is named on the page: the repository, and the file, or the folder of a README, when it isn't the repository's README. */
 export function feedName(source: FeedSource): string {
-  return /^readme(\.\w+)?$/i.test(source.path) || !source.path ? source.repo : `${source.repo} · ${source.path}`;
+  const place = source.path.replace(/(^|\/)readme(\.\w+)?$/i, '');
+  return place ? `${source.repo} · ${place}` : source.repo;
 }
 
 /** README names to try, most common first, when a repository is given without a file. */

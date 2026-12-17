@@ -125,7 +125,7 @@ function AddList({ feeds }: { feeds: Feed[] }) {
 
   const follow = async (value: string) => {
     if (!parseFeedInput(value)) {
-      setError('Enter a GitHub repository as owner/name (like SimplifyJobs/New-Grad-Positions), or paste a link to it or to the file with the list.');
+      setError('Enter a GitHub repository as owner/name (like SimplifyJobs/New-Grad-Positions), or paste a link to it, or to the file or folder with the list.');
       return;
     }
     setBusy(value);
@@ -143,7 +143,7 @@ function AddList({ feeds }: { feeds: Feed[] }) {
   const suggestions = SUGGESTED.filter((s) => !followed(s.repo, s.path));
 
   return (
-    <Card title="Follow a list" description="A GitHub repository whose README has a table of openings, or a link to the file with the list.">
+    <Card title="Follow a list" description="A GitHub repository whose README has a table of openings, or a link to the file or folder with the list.">
       <form
         className="flex items-start gap-2"
         onSubmit={(e) => {
@@ -310,6 +310,7 @@ function FeedCard({
   navigate: (route: string) => void;
 }) {
   const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState('');
   const [removing, setRemoving] = useState(false);
   const [query, setQuery] = useState('');
   const [everything, setEverything] = useState(false);
@@ -333,13 +334,24 @@ function FeedCard({
 
   useEffect(() => setLimit(PAGE), [search, everything, feed.filter]);
 
+  // How the check itself went is in `entry`; this is for when it couldn't start.
   const check = async () => {
     setChecking(true);
+    setProblem('');
     try {
       await send('feeds.check', { id: feed.id });
+    } catch (e) {
+      setProblem(message(e));
     } finally {
       setChecking(false);
     }
+  };
+
+  const togglePaused = () => {
+    setProblem('');
+    db.get('feeds', feed.id)
+      .then((current) => current && db.put('feeds', feed.id, { ...current, paused: !current.paused }))
+      .catch((e: unknown) => setProblem(message(e)));
   };
 
   let status: string;
@@ -374,7 +386,7 @@ function FeedCard({
             size="sm"
             variant="ghost"
             icon={feed.paused ? <Play size={14} /> : <Pause size={14} />}
-            onClick={() => void db.get('feeds', feed.id).then((current) => current && db.put('feeds', feed.id, { ...current, paused: !current.paused }))}
+            onClick={togglePaused}
           >
             {feed.paused ? 'Resume' : 'Pause'}
           </Button>
@@ -383,6 +395,7 @@ function FeedCard({
       </header>
 
       <div className="space-y-4 px-6 pb-5 pt-4">
+        {problem && <Notice tone="amber">{problem}</Notice>}
         {entry?.error && (
           <Notice tone="amber">
             {entry.error}

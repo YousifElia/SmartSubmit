@@ -647,7 +647,7 @@ export function Panel({ controller, onHide }: { controller: Controller; onHide: 
         </div>
         <Body state={state} controller={controller} />
         <div className="foot">
-          <button type="button" onClick={() => controller.openDashboard('/')}>
+          <button type="button" onClick={() => controller.openDashboard()}>
             Open dashboard
           </button>
           <button

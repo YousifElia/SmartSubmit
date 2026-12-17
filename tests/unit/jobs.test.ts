@@ -325,6 +325,31 @@ describe('tracking jobs by their key', () => {
     expect(await findJobByKey('greenhouse:acme/2')).toBeNull();
   });
 
+  it('makes one job of two saves of the same posting at once', async () => {
+    const [a, b] = await Promise.all([upsertJob(capture('greenhouse:acme/5')), upsertJob(capture('greenhouse:acme/5'), 'applied')]);
+    expect(b.id).toBe(a.id);
+    expect(b.status).toBe('applied');
+    expect(await db.list('jobs')).toHaveLength(1);
+  });
+
+  it('knows a job it just made before the browser reports it', async () => {
+    const add = vi.spyOn(fakeBrowser.storage.onChanged, 'addListener');
+    // Reads the jobs and starts listening for changes.
+    expect(await findJobByKey('greenhouse:acme/6')).toBeNull();
+    expect(add).toHaveBeenCalledTimes(1);
+    // The browser reports a change after the write is done: here, not at all.
+    fakeBrowser.storage.onChanged.removeListener(add.mock.calls[0]![0]);
+    const listening = vi.spyOn(fakeBrowser.storage.onChanged, 'hasListener').mockReturnValue(true);
+    try {
+      const first = await upsertJob(capture('greenhouse:acme/6'));
+      expect((await upsertJob(capture('greenhouse:acme/6'), 'started')).id).toBe(first.id);
+    } finally {
+      listening.mockRestore();
+      add.mockRestore();
+    }
+    expect(await db.list('jobs')).toHaveLength(1);
+  });
+
   it('keeps up with jobs added and removed elsewhere, such as by sync', async () => {
     expect(await findJobByKey('greenhouse:acme/3')).toBeNull();
     const job = { ...(await upsertJob(capture('greenhouse:acme/4'))), id: 'from-another-browser', key: 'greenhouse:acme/3' };
