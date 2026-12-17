@@ -40,7 +40,8 @@ function decode(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, code: string) => {
     if (code[0] === '#') {
       const point = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-      return Number.isFinite(point) ? String.fromCodePoint(point) : whole;
+      // A malformed one ("&#99999999;") stays as written rather than stopping the whole read.
+      return Number.isInteger(point) && point >= 0 && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
     }
     return ENTITIES[code.toLowerCase()] ?? whole;
   });
@@ -65,11 +66,14 @@ export function cellText(cell: string): string {
     .trim();
 }
 
+/** Only web addresses: a list is someone else's text, and its links end up on a page. */
+const isWebAddress = (url: string) => /^https?:\/\//i.test(url.trim());
+
 /** Links in a cell, in order. */
 function linksIn(cell: string): string[] {
   const out: string[] = [];
   for (const m of cell.matchAll(/href\s*=\s*"([^"]+)"|href\s*=\s*'([^']+)'|\]\((https?:\/\/[^)\s]+)\)/gi)) out.push(decode(m[1] ?? m[2] ?? m[3] ?? ''));
-  return out.filter((u) => /^https?:\/\//i.test(u));
+  return out.filter(isWebAddress);
 }
 
 /** An application address without the list's tracking parameters. */
@@ -246,12 +250,15 @@ function splitRow(line: string): string[] {
 
 function markdownTables(text: string, sections: Section[], now: number): Posting[] {
   const out: Posting[] = [];
-  const lines = text.split(/\r?\n/);
-  let offset = 0;
+  // Where each line starts in the text, counting Windows line endings, so a
+  // table is matched with the heading above it.
+  const lines: string[] = [];
   const starts: number[] = [];
-  for (const line of lines) {
+  let offset = 0;
+  for (const line of text.split('\n')) {
     starts.push(offset);
     offset += line.length + 1;
+    lines.push(line.replace(/\r$/, ''));
   }
   for (let i = 0; i < lines.length - 1; i++) {
     if (!/^\s*\|/.test(lines[i]!) || !/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(lines[i + 1]!)) continue;
@@ -307,7 +314,7 @@ export function parseSimplifyListings(data: unknown): Posting[] {
     if (!raw || raw.active === false || raw.is_visible === false) continue;
     const company = (raw.company_name ?? '').trim();
     const title = (raw.title ?? '').trim();
-    const url = cleanUrl(raw.url ?? '');
+    const url = isWebAddress(raw.url ?? '') ? cleanUrl(raw.url!) : '';
     if (!company || !title || !url) continue;
     const postedAt = typeof raw.date_posted === 'number' ? raw.date_posted * 1000 : null;
     const notes: string[] = [];

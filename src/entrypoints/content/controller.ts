@@ -734,8 +734,9 @@ export class Controller {
     await send('panel.hideHost', { host: this.doc.location.hostname }).catch(() => undefined);
   }
 
-  openDashboard(route = '/'): void {
-    void send('dashboard.open', { route }).catch(() => undefined);
+  /** Without a route: whichever dashboard tab is open, else its home. */
+  openDashboard(route?: string): void {
+    void send('dashboard.open', route === undefined ? {} : { route }).catch(() => undefined);
   }
 }
 

@@ -61,7 +61,17 @@ export async function findJobByKey(key: string): Promise<Job | null> {
   return job?.key === key ? job : null;
 }
 
-export async function upsertJob(capture: JobCapture, status?: JobStatus, resume?: ResumeRef | null): Promise<Job> {
+// One at a time: two saves of the same posting close together (a page and a
+// list, or a fill and its submit) make one job, not two.
+let upserting: Promise<unknown> = Promise.resolve();
+
+export function upsertJob(capture: JobCapture, status?: JobStatus, resume?: ResumeRef | null): Promise<Job> {
+  const next = upserting.then(() => upsertNow(capture, status, resume));
+  upserting = next.catch(() => undefined);
+  return next;
+}
+
+async function upsertNow(capture: JobCapture, status?: JobStatus, resume?: ResumeRef | null): Promise<Job> {
   const existing = await findJobByKey(capture.key);
   const now = Date.now();
   const job: Job = existing
@@ -97,7 +107,11 @@ export async function upsertJob(capture: JobCapture, status?: JobStatus, resume?
     if (RANK[status] >= RANK.applied && !job.appliedAt) job.appliedAt = now;
   }
   if (resume) job.resumeRef = resume;
-  if (!existing || !deepEqual(existing, job)) await db.put('jobs', job.id, job);
+  if (!existing || !deepEqual(existing, job)) {
+    await db.put('jobs', job.id, job);
+    // Known at once, rather than when the browser reports the change.
+    ids?.set(job.key, job.id);
+  }
   return job;
 }
 

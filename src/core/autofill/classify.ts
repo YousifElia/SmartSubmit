@@ -42,6 +42,11 @@ const NOT_A_PERSON =
 
 const NOT_MINE = /\b(recruiter\w*|manager\w*|supervisor\w*|reference\w*|referr\w*|referee\w*|emergency|friend\w*|employee\w*|hiring)\b/;
 
+/** Asks whether someone referred you: "Were you referred…", "Did an employee refer you…". */
+const ASKS_IF_REFERRED =
+  /(were|have) you (been\s)?referred|did (someone|anyone|an? (current\s)?(employee|team member|staff member|person)|any (current\s)?employees?) (at \w+(\s\w+)?\s)?refer you/
+    .source;
+
 /** A yes/no question about the applicant, rather than a request for a value. */
 const YES_NO_LEAD = /^(have|are|did|do|does|will|would|is|can|were)\s(you|your)\b/;
 
@@ -297,7 +302,9 @@ const RULES: Rule[] = [
   {
     key: 'wasReferred',
     label:
-      /\b(were|have) you (been\s)?referred\b|\bdid (someone|anyone|an? (current\s)?(employee|team member|staff member|person)|any (current\s)?employees?) (at \w+(\s\w+)?\s)?refer you\b|\b(is|was) (this|your) (application\s)?(an?\s)?(employee\s)?referral\b|\bdo you have an? (employee\s)?referral\b|^(employee\s)?referral$|^referred$/,
+      new RegExp(
+        `\\b(${ASKS_IF_REFERRED})\\b|\\b(is|was) (this|your) (application\\s)?(an?\\s)?(employee\\s)?referral\\b|\\bdo you have an? (employee\\s)?referral\\b|^(employee\\s)?referral$|^referred$`,
+      ),
     kinds: CHOICE,
     question: true,
     score: 0.92,
@@ -310,10 +317,29 @@ const RULES: Rule[] = [
     question: true,
     score: 0.93,
   },
+  // A box that asks whether someone referred you, then for who: "Were you
+  // referred by an employee? If so, enter their name." One that also asks how
+  // you heard of the job is left to howHeard, whose answer names them.
+  {
+    key: 'referrerEmail',
+    label: new RegExp(`\\b(${ASKS_IF_REFERRED})\\b.*\\be ?mail\\b`),
+    not: /\bnames?\b|\bphone\b|\bhow did you\b|\bhear about\b/,
+    kinds: ['text'],
+    question: true,
+    score: 0.93,
+  },
+  {
+    key: 'referrerName',
+    label: new RegExp(`\\b(${ASKS_IF_REFERRED})\\b.*\\b(names?|who|whom)\\b`),
+    not: /\be ?mail\b|\bphone\b|\bhow did you\b|\bhear about\b/,
+    kinds: ['text'],
+    question: true,
+    score: 0.92,
+  },
   {
     key: 'referrerName',
     label:
-      /\bwho referred you\b|\breferred by\b|\breferr(er|ers|ing employee|ing employees|ing person)\b|\breferrals? (full\s)?name\b|\bname of (the |your )?(referr\w*|employee who referred you|person who referred you|referral)\b|\bemployee referral\b|\b(employee|person) who referred you\b/,
+      /^(employee\s)?referrals?( (if any|if applicable|optional))?$|\bwho referred you\b|\breferred by\b|\breferr(er|ers|ing employee|ing employees|ing person)\b|\breferrals? (full\s)?name\b|\bname of (the |your )?(referr\w*|employee who referred you|person who referred you|referral)\b|\bemployee referral\b|\b(employee|person) who referred you\b/,
     not: /\be ?mail\b|\bphone\b|\b(were|have|did|do|does|is|was) (you|someone|anyone|this|your)\b|\bhow did you\b|\bsource\b|\brefer a friend\b/,
     kinds: ['text'],
     question: true,

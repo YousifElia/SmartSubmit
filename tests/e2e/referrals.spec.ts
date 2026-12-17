@@ -106,9 +106,21 @@ test.describe('Referrals', () => {
     await panel.locator('.launcher').click();
     await expect(panel.getByTestId('panel-referrals')).toHaveText(/Referral: someone agreed to refer you\. You know 3 people at Acme Robotics\./);
     expect(await panel.evaluate((el) => el.shadowRoot?.textContent ?? '')).not.toContain('Priya');
-    const opened = app.context.waitForEvent('page');
+    // The dashboard is on this job's referrals already: it comes forward, rather than opening twice.
+    const inFront = () =>
+      page.evaluate(async () => {
+        type Tab = { id?: number };
+        const tabs = (globalThis as unknown as { chrome: { tabs: { query(q: object): Promise<Tab[]>; getCurrent(): Promise<Tab | undefined> } } }).chrome.tabs;
+        const [active] = await tabs.query({ active: true, lastFocusedWindow: true });
+        return active?.id !== undefined && active.id === (await tabs.getCurrent())?.id;
+      });
+    await form.bringToFront();
+    await expect.poll(inFront).toBe(false);
+    const pages = app.context.pages().length;
     await panel.getByRole('button', { name: 'Referrals' }).click();
-    expect((await opened).url()).toContain(`#/referrals/${job.id}`);
+    await expect.poll(inFront).toBe(true);
+    expect(page.url()).toContain(`#/referrals/${job.id}`);
+    expect(app.context.pages()).toHaveLength(pages);
   });
 
   test('suggests LinkedIn searches when you know nobody there, and keeps referrals added by hand', async ({ app }) => {

@@ -179,11 +179,24 @@ test.describe('Resumes', () => {
   });
 
   test('a PDF can be read in a browser without the newest built-in functions', async () => {
-    // Chrome versions from before late 2025 lack Uint8Array.prototype.toHex,
-    // which the current pdf.js expects; this switches it off to match them.
+    // Chrome versions from before late 2025 lack Uint8Array.prototype.toHex
+    // and its kin, which the current pdf.js expects. Chrome had a switch to
+    // turn them off, until it dropped it; failing that, they are removed before
+    // the dashboard's own code runs, and Worker with them, so that pdf.js runs
+    // its worker's code in the page too.
     const { app, close } = await launchApp({ args: ['--js-flags=--no-js-base-64'] });
     try {
-      expect(await app.dashboard.evaluate(() => typeof (Uint8Array.prototype as unknown as { toHex?: unknown }).toHex)).toBe('undefined');
+      const builtIn = () => typeof (Uint8Array.prototype as unknown as { toHex?: unknown }).toHex !== 'undefined';
+      if (await app.dashboard.evaluate(builtIn)) {
+        await app.context.addInitScript(() => {
+          const bytes = Uint8Array as unknown as Record<string, unknown> & { prototype: Record<string, unknown> };
+          for (const name of ['toHex', 'toBase64', 'setFromHex', 'setFromBase64']) delete bytes.prototype[name];
+          for (const name of ['fromHex', 'fromBase64']) delete bytes[name];
+          delete (globalThis as { Worker?: unknown }).Worker;
+        });
+        await app.dashboard.reload();
+      }
+      expect(await app.dashboard.evaluate(builtIn)).toBe(false);
       await app.seed({ profile: emptyProfile() });
       const page = await openResumes(app);
       const pdf = await renderResumePdf(sampleResumeDoc(), { fonts: FONTS, pageSize: 'letter' });

@@ -249,6 +249,17 @@ describe('classify: referrals', () => {
     ['Have you been referred for this position?', 'wasReferred', choice()],
     ['Do you have an employee referral?', 'wasReferred', choice()],
     ['Employee referral', 'wasReferred', { kind: 'checkbox', options: [] }],
+    // A box that asks whether, then for who.
+    ['Were you referred by a current employee? If so, please enter their name.', 'referrerName'],
+    ['Were you referred? If yes, by whom?', 'referrerName'],
+    ['Did an employee refer you? Please list their name', 'referrerName'],
+    ['Were you referred by an employee? If so, please enter their email address', 'referrerEmail'],
+    ['Referral', 'referrerName'],
+    ['Referrals (if any)', 'referrerName'],
+    // Both at once: neither one alone is the answer.
+    ['Were you referred? If so, please give their name and email', null],
+    // How you heard is answered with who referred you.
+    ['How did you hear about this job? Were you referred by someone? If so, who?', 'howHeard'],
     // Not the person's own details, nor a referral question.
     ['Referral source', 'howHeard', choice('select', ['LinkedIn', 'Employee Referral'])],
     ['Reference name', null],
