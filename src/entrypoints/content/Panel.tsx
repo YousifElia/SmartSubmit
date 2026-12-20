@@ -3,6 +3,7 @@ import { Check, ClipboardCopy, Cpu, ExternalLink, FileDown, LoaderCircle, Messag
 import type { TailorResult, TailorStrength } from '@/core/messages';
 import type { ReferralStatus } from '@/core/types';
 import type { Candidate, FieldResult } from '@/core/autofill/engine';
+import { isApplied, statusLabel } from '@/core/jobs/status';
 import { SITE_NAMES } from '@/core/sites';
 import type { Controller, Draft, PanelState } from './controller';
 
@@ -87,16 +88,6 @@ function ResultItem({ result, tone, onJump }: { result: FieldResult; tone: 'gree
   );
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  saved: 'Saved',
-  started: 'Started',
-  applied: 'Applied',
-  interviewing: 'Interviewing',
-  offer: 'Offer',
-  rejected: 'Rejected',
-  withdrawn: 'Withdrawn',
-};
-
 const REFERRAL_WORDS: Record<ReferralStatus, string> = {
   referred: 'someone referred you',
   agreed: 'someone agreed to refer you',
@@ -128,7 +119,8 @@ function JobCard({ state, controller }: { state: PanelState; controller: Control
   const job = state.job;
   const match = state.match;
   const meta = [capture.company, capture.location].filter(Boolean).join(' · ');
-  const applied = job && ['applied', 'interviewing', 'offer'].includes(job.status);
+  const applied = job && isApplied(job.status);
+  const appliedOn = job?.appliedAt ? new Date(job.appliedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
   const tone = !match ? '' : match.score >= 70 ? 'green' : match.score >= 45 ? 'amber' : 'red';
   return (
     <section className="job" aria-label="This job">
@@ -161,8 +153,7 @@ function JobCard({ state, controller }: { state: PanelState; controller: Control
         </button>
         {applied ? (
           <span className="tracked">
-            <Check size={13} /> {STATUS_LABELS[job.status]}
-            {job.appliedAt ? ` ${new Date(job.appliedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}
+            <Check size={13} /> {job.status === 'applied' ? `Applied${appliedOn ? ` ${appliedOn}` : ''}` : `${statusLabel(job.status)}${appliedOn ? ` · applied ${appliedOn}` : ''}`}
           </span>
         ) : (
           <button type="button" className="secondary" disabled={state.jobBusy !== ''} onClick={() => void controller.markApplied()}>
@@ -170,7 +161,7 @@ function JobCard({ state, controller }: { state: PanelState; controller: Control
           </button>
         )}
       </div>
-      {job && !applied ? <p className="job-meta">In your tracker as “{STATUS_LABELS[job.status]}”.</p> : null}
+      {job && !applied ? <p className="job-meta">In your tracker as “{statusLabel(job.status)}”.</p> : null}
       <Referrals state={state} controller={controller} />
     </section>
   );
