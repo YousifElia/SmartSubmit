@@ -5,6 +5,7 @@ import * as db from '@/core/storage/db';
 import { SITE_NAMES } from '@/core/sites';
 import { Card, PageHeader } from '@/ui/kit';
 import { useCollection, useLive } from '@/ui/hooks';
+import { isApplied } from '@/core/jobs/status';
 
 function Stat({
   icon,
@@ -44,7 +45,7 @@ export function OverviewPage({ navigate }: { navigate: (route: string) => void }
   const answers = useCollection('answers');
   const jobs = useCollection('jobs');
   const completeness = profile ? profileCompleteness(profile) : null;
-  const applied = jobs?.filter((j) => j.data.status !== 'saved' && j.data.status !== 'started').length ?? 0;
+  const applied = jobs?.filter((j) => isApplied(j.data.status)).length ?? 0;
   const sites = Object.entries(SITE_NAMES)
     .filter(([id]) => id !== 'generic')
     .map(([, name]) => name);

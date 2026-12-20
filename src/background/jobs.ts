@@ -4,14 +4,12 @@ import type { JobCapture } from '@/core/jobs/extract';
 import { jobKeywords, matchResume, resumeText, type MatchReport } from '@/core/jobs/keywords';
 import { jobFileName, renderJobPdf } from '@/core/pdf/jobTemplate';
 import * as db from '@/core/storage/db';
+import { RANK, rankOf, withStatus } from '@/core/jobs/status';
 import type { Job, JobStatus, Rec, RichBlock } from '@/core/types';
 import { bytesToBase64 } from '@/core/util/base64';
 import { deepEqual } from '@/core/util/equal';
 import { newId } from '@/core/util/id';
 import { loadFonts } from './fonts';
-
-/** How far along an application is. Rejected and withdrawn are final. */
-const RANK: Record<JobStatus, number> = { saved: 0, started: 1, applied: 2, interviewing: 3, offer: 4, rejected: 5, withdrawn: 5 };
 
 // Reading every job to find one gets slow with hundreds tracked (each holds
 // its description), so the background keeps which id has which key: read once,
@@ -74,7 +72,7 @@ export function upsertJob(capture: JobCapture, status?: JobStatus, resume?: Resu
 async function upsertNow(capture: JobCapture, status?: JobStatus, resume?: ResumeRef | null): Promise<Job> {
   const existing = await findJobByKey(capture.key);
   const now = Date.now();
-  const job: Job = existing
+  let job: Job = existing
     ? {
         ...existing,
         url: existing.url || capture.url,
@@ -102,9 +100,10 @@ async function upsertNow(capture: JobCapture, status?: JobStatus, resume?: Resum
         notes: '',
         score: null,
       };
-  if (status && RANK[status] > RANK[job.status] && RANK[job.status] < RANK.rejected) {
-    job.status = status;
-    if (RANK[status] >= RANK.applied && !job.appliedAt) job.appliedAt = now;
+  // A page only ever moves an application forward, and never past an ending.
+  if (status && rankOf(status) > rankOf(job.status) && rankOf(job.status) < RANK.accepted) {
+    job = withStatus(job, status, now);
+    if (rankOf(status) >= RANK.applied && !job.appliedAt) job.appliedAt = now;
   }
   if (resume) job.resumeRef = resume;
   if (!existing || !deepEqual(existing, job)) {
@@ -118,10 +117,13 @@ async function upsertNow(capture: JobCapture, status?: JobStatus, resume?: Resum
 export async function updateJob(id: string, patch: JobPatch): Promise<Job | null> {
   const job = await db.get('jobs', id);
   if (!job) return null;
-  const next: Job = { ...job, ...patch };
+  const now = Date.now();
+  const { status, ...rest } = patch;
+  // A new status also notes the step it reaches (see `withStatus`).
+  const next: Job = status && status !== job.status ? { ...withStatus(job, status, now), ...rest } : { ...job, ...rest };
   // Moving to "applied" or beyond stamps the date, unless the user set one.
-  if (patch.status && RANK[patch.status] >= RANK.applied && !next.appliedAt && patch.appliedAt === undefined) next.appliedAt = Date.now();
-  if (patch.status && RANK[patch.status] < RANK.applied && patch.appliedAt === undefined) next.appliedAt = null;
+  if (status && rankOf(status) >= RANK.applied && !next.appliedAt && patch.appliedAt === undefined) next.appliedAt = now;
+  if (status && rankOf(status) < RANK.applied && patch.appliedAt === undefined) next.appliedAt = null;
   await db.put('jobs', id, next);
   return next;
 }

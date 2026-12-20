@@ -3,6 +3,7 @@
  * can't read any of it, so this is worked out from this browser's copy,
  * which after a sync is the account's.
  */
+import { isApplied } from '../jobs/status';
 import type { Feed, Job, JobSiteAccount, Profile, Referral, Resume, SavedAnswer, TailoredResume } from '../types';
 
 export interface ContentRow {
@@ -26,8 +27,6 @@ export interface ContentsInput {
   feeds: Feed[];
   jobSiteAccount: JobSiteAccount | null;
 }
-
-const APPLIED: ReadonlySet<Job['status']> = new Set(['applied', 'interviewing', 'offer', 'rejected', 'withdrawn']);
 
 function names(list: string[], max = 2): string {
   const shown = list.filter(Boolean).slice(0, max);
@@ -58,7 +57,7 @@ export function accountContents(input: ContentsInput): ContentRow[] {
   const authorization = Object.values(p.workAuth).some((a) => a.authorized !== '' || a.sponsorship !== '');
   const common = Object.values(p.preferences).some((v) => v !== '' && v !== 'CAD');
   const files = input.resumes.filter((r) => r.file).length;
-  const applied = input.jobs.filter((j) => APPLIED.has(j.status)).length;
+  const applied = input.jobs.filter((j) => isApplied(j.status)).length;
   const companies = new Set(input.referrals.map((r) => r.company.trim().toLowerCase()).filter(Boolean)).size;
 
   return [

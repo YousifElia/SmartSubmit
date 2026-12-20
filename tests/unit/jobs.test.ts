@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { findJobByKey, upsertJob } from '@/background/jobs';
+import { findJobByKey, updateJob, upsertJob } from '@/background/jobs';
 import * as db from '@/core/storage/db';
 import { blocksToText, htmlToBlocks } from '@/core/jobs/html';
 import { canonicalUrl, captureJob, companyFromHost, jobCountry, postingKey, smartRecruitersIds, workdayIds, type JobCapture } from '@/core/jobs/extract';
@@ -358,5 +358,28 @@ describe('tracking jobs by their key', () => {
     await db.remove('jobs', 'from-another-browser');
     expect(await findJobByKey('greenhouse:acme/3')).toBeNull();
     expect((await upsertJob(capture('greenhouse:acme/3'))).id).not.toBe('from-another-browser');
+  });
+
+  it('notes each step an application reaches, and when it was sent', async () => {
+    const job = await upsertJob(capture('greenhouse:acme/7'), 'started');
+    expect(job.appliedAt).toBeNull();
+    const oa = await updateJob(job.id, { status: 'oa' });
+    expect(oa).toMatchObject({ status: 'oa', reached: { oa: expect.any(Number) } });
+    expect(oa!.appliedAt).toEqual(expect.any(Number));
+    const second = await updateJob(job.id, { status: 'interview2', notes: 'Panel on Friday' });
+    expect(second).toMatchObject({ status: 'interview2', notes: 'Panel on Friday', reached: { oa: oa!.reached!.oa, interview2: expect.any(Number) } });
+    const rejected = await updateJob(job.id, { status: 'rejected' });
+    expect(rejected!.reached).toEqual(second!.reached);
+    // A page saving it again doesn't reopen it.
+    expect((await upsertJob(capture('greenhouse:acme/7'), 'applied')).status).toBe('rejected');
+    // Back to before applying clears the steps and the date.
+    expect(await updateJob(job.id, { status: 'saved' })).toMatchObject({ status: 'saved', reached: {}, appliedAt: null });
+  });
+
+  it('keeps the steps when only other details change', async () => {
+    const job = await upsertJob(capture('greenhouse:acme/8'), 'applied');
+    await updateJob(job.id, { status: 'interviewing' });
+    const noted = await updateJob(job.id, { status: 'interviewing', notes: 'Went well' });
+    expect(noted).toMatchObject({ status: 'interviewing', notes: 'Went well', reached: { interviewing: expect.any(Number) } });
   });
 });

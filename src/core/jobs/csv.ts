@@ -1,5 +1,6 @@
 /** CSV export of the application tracker. */
 import type { Job, Resume, TailoredResume } from '../types';
+import { statusLabel, stepsReached } from './status';
 
 /**
  * One CSV cell. Text from job sites is untrusted: a cell starting with "=",
@@ -11,16 +12,6 @@ export function csvCell(value: string | number | null | undefined): string {
   if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
-
-const STATUS: Record<Job['status'], string> = {
-  saved: 'Saved',
-  started: 'Started',
-  applied: 'Applied',
-  interviewing: 'Interviewing',
-  offer: 'Offer',
-  rejected: 'Rejected',
-  withdrawn: 'Withdrawn',
-};
 
 function day(ms: number | null): string {
   if (!ms) return '';
@@ -37,13 +28,19 @@ export function jobsToCsv(jobs: Job[], resumes: Resume[], tailored: TailoredResu
     const base = t ? resumes.find((r) => r.id === t.resumeId)?.name : '';
     return base ? `${base} (tailored)` : 'Tailored resume';
   };
-  const header = ['Company', 'Job title', 'Location', 'Status', 'Applied', 'Saved', 'Keyword match', 'Resume', 'Link', 'Notes'];
+  // The steps it went through, with their dates where they're known.
+  const steps = (job: Job): string =>
+    stepsReached(job)
+      .map(({ stage, at }) => [statusLabel(stage), day(at)].filter(Boolean).join(' '))
+      .join('; ');
+  const header = ['Company', 'Job title', 'Location', 'Status', 'Applied', 'Steps', 'Saved', 'Keyword match', 'Resume', 'Link', 'Notes'];
   const rows = jobs.map((job) => [
     job.company,
     job.title,
     job.location,
-    STATUS[job.status],
+    statusLabel(job.status),
     day(job.appliedAt),
+    steps(job),
     day(job.capturedAt),
     job.score === null ? '' : `${job.score}%`,
     resumeName(job),

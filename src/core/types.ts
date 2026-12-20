@@ -299,14 +299,28 @@ export interface SavedAnswer {
 
 // ─────────────────────────────── Jobs ───────────────────────────────
 
+/**
+ * Where an application stands. "interviewing" is the first interview (the
+ * name it had when it was the only one). See `jobs/status.ts` for the order.
+ */
 export type JobStatus =
   | 'saved'
   | 'started'
   | 'applied'
+  | 'oa'
   | 'interviewing'
+  | 'interview2'
+  | 'interview3'
+  | 'interview4'
   | 'offer'
+  | 'accepted'
+  | 'declined'
   | 'rejected'
+  | 'ghosted'
   | 'withdrawn';
+
+/** The steps after applying that an application can reach, in order. */
+export type JobStage = 'oa' | 'interviewing' | 'interview2' | 'interview3' | 'interview4' | 'offer';
 
 /** A block of job-description content, already reduced to safe plain data. */
 export type RichBlock =
@@ -336,6 +350,11 @@ export interface Job {
   capturedAt: number;
   status: JobStatus;
   appliedAt: number | null;
+  /**
+   * The steps it reached after applying, and when (0: before this was kept).
+   * Missing on jobs tracked before 0.4.0, where the status stands in for it.
+   */
+  reached?: Partial<Record<JobStage, number>>;
   /** Which resume was attached: a Resume id or a TailoredResume id. */
   resumeRef: { kind: 'resume' | 'tailored'; id: string } | null;
   notes: string;

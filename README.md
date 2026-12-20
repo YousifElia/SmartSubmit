@@ -16,7 +16,8 @@ Your data stays in your browser. Sync between browsers is optional and end-to-en
   - **A local model** through [Ollama](https://ollama.com) or any OpenAI-compatible server (LM Studio, llama.cpp, vLLM, Jan), automatically.
 
   Tailoring works from the posting's keywords, which you see before it runs: what your resume shows of them comes first, in the posting's words (a resume that says "Postgres" says "PostgreSQL" for a posting that does). Either way you review every change, and which keywords it gained or lost, before a PDF is built. Tailoring may reorder, rephrase and trim what is in your resume. Anything the job asks for that your resume doesn't show is listed as a gap, never written in; a check removes invented employers, titles, skills and numbers.
-- **Job tools.** A keyword match score for each job, a PDF copy of the posting, and an application tracker (saved, started, applied, interviewing, offer, rejected, withdrawn) with CSV export.
+- **Job tools.** A keyword match score for each job, a PDF copy of the posting, and an application tracker with CSV export. Mark each application as it moves along: applied, OA, 1st to 4th interview, offer received, then accepted or declined, or rejected, no answer or withdrawn. SmartSubmit notes the date of each step.
+- **Where your applications went.** A Sankey diagram at the top of the Applications page follows every application from applying, through the OA and each interview round, to an offer, and shows where each one stopped: rejected, no answer or withdrawn. Point at a step or a band for its numbers, or switch to a table of the same figures. Applications still waiting for a reply count as no answer, and the chart says how many of those are still waiting.
 - **Job lists on GitHub.** Follow the lists of openings people keep on GitHub (SimplifyJobs' internship and new-grad lists, and others laid out the same way): paste the repository, or a link to the file or folder with the list. SmartSubmit checks every hour unless you choose otherwise (from every 15 minutes to once a day), shows what's new since you last looked, and keeps a count on its toolbar button. Narrow each list by role, place and words to leave out, and hide roles that need U.S. citizenship or won't sponsor a visa. Notifications for new jobs are there if you want them. Track a posting in one click and it joins your applications.
 - **Referrals.** Import the copy of your LinkedIn connections that LinkedIn gives you, and for each job SmartSubmit lists the people you know at that company, the best placed to refer you first. A model on your computer can weigh their job titles against the posting and write the request (it sees job titles, never names); a plain template works without one. When you know nobody there, it offers LinkedIn searches to open yourself. Everyone you ask, at every company, is kept on a list with where it stands.
 - **Who to put, by company.** The Referrals page shows who to name at each company, and looks it up as you type a company's name, however it's written ("Acme Robotics, Inc." finds "Acme Robotics"). When an application asks who referred you, SmartSubmit fills in that person and their email, and answers "Were you referred?" and "How did you hear about us?" to match. Someone is named only once you've marked them as having agreed to refer you, or having done it.
@@ -150,7 +151,7 @@ src/
   background/    message handlers: data, files, PDFs, jobs, AI, sync, job lists
   core/
     autofill/    field discovery, classification, answers, filling, site adapters
-    jobs/        posting capture, keyword matching, CSV
+    jobs/        posting capture, keyword matching, statuses and steps, CSV, the applications flow
     resume/      PDF, Word and LaTeX reading, section detection, resume to profile
     referrals/   LinkedIn's connections export, matching companies, asking for a referral
     feeds/       reading job lists on GitHub, spotting new postings
@@ -158,7 +159,7 @@ src/
     ai/          prompts, schemas, providers, the truthfulness check
     sync/        encryption, accounts, the sync engine, the Supabase backend
     storage/     the local record store
-  ui/            shared dashboard components
+  ui/            shared dashboard components, and the layout of the Sankey diagram
 supabase/        database migrations, email templates, CLI config
 site/            the GitHub Pages site: the page the sync emails' links open
 tests/           unit, end-to-end and live tests, replica forms

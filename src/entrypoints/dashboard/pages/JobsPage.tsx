@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BriefcaseBusiness, Download, ExternalLink, FileDown, Search, Sparkles, Trash2, UsersRound } from 'lucide-react';
 import { jobsToCsv } from '@/core/jobs/csv';
 import type { MatchReport } from '@/core/jobs/keywords';
+import { isClosed, JOB_STATUSES, ROUNDS, STATUS_GROUPS, statusLabel, stepsReached } from '@/core/jobs/status';
 import { send } from '@/core/messages';
 import { SITE_NAMES, type SiteId } from '@/core/sites';
 import * as db from '@/core/storage/db';
@@ -9,34 +10,21 @@ import type { Job, JobStatus, Resume, RichBlock, TailoredResume } from '@/core/t
 import { downloadBase64, downloadText } from '@/ui/download';
 import { Badge, Button, cx, EmptyState, Modal, Notice, PageHeader, SelectField, Spinner, TextArea, TextField } from '@/ui/kit';
 import { useCollection } from '@/ui/hooks';
+import { ApplicationFlowCard } from './ApplicationFlow';
 
-export const STATUSES: { value: JobStatus; label: string; tone: 'neutral' | 'brand' | 'green' | 'amber' | 'red' | 'sky' }[] = [
-  { value: 'saved', label: 'Saved', tone: 'neutral' },
-  { value: 'started', label: 'Started', tone: 'sky' },
-  { value: 'applied', label: 'Applied', tone: 'brand' },
-  { value: 'interviewing', label: 'Interviewing', tone: 'amber' },
-  { value: 'offer', label: 'Offer', tone: 'green' },
-  { value: 'rejected', label: 'Rejected', tone: 'red' },
-  { value: 'withdrawn', label: 'Withdrawn', tone: 'neutral' },
+type Filter = 'all' | 'active' | 'applied' | 'oa' | 'interviews' | 'offers' | 'closed';
+
+const FILTERS: { value: Filter; label: string; test: (status: JobStatus) => boolean }[] = [
+  { value: 'all', label: 'All', test: () => true },
+  { value: 'active', label: 'In progress', test: (s) => !isClosed(s) },
+  { value: 'applied', label: 'Applied', test: (s) => s === 'applied' },
+  { value: 'oa', label: 'OA', test: (s) => s === 'oa' },
+  { value: 'interviews', label: 'Interviews', test: (s) => (ROUNDS as JobStatus[]).includes(s) },
+  { value: 'offers', label: 'Offers', test: (s) => s === 'offer' || s === 'accepted' || s === 'declined' },
+  { value: 'closed', label: 'Closed', test: (s) => s === 'rejected' || s === 'ghosted' || s === 'withdrawn' },
 ];
 
-type Filter = 'all' | 'active' | JobStatus;
-
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'active', label: 'In progress' },
-  { value: 'applied', label: 'Applied' },
-  { value: 'interviewing', label: 'Interviewing' },
-  { value: 'offer', label: 'Offers' },
-  { value: 'rejected', label: 'Closed' },
-];
-
-function matches(filter: Filter, job: Job): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'active') return ['saved', 'started', 'applied', 'interviewing'].includes(job.status);
-  if (filter === 'rejected') return job.status === 'rejected' || job.status === 'withdrawn';
-  return job.status === filter;
-}
+const matches = (filter: Filter, job: Job) => (FILTERS.find((f) => f.value === filter) ?? FILTERS[0]!).test(job.status);
 
 function day(ms: number | null): string {
   return ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
@@ -231,6 +219,12 @@ function JobDetails({ job, resumes, tailored, onClose, navigate }: { job: Job; r
           <span>From {SITE_NAMES[job.site as SiteId] ?? 'the web'}</span>
           <span>Saved {day(job.capturedAt)}</span>
           {job.appliedAt && <span>Applied {day(job.appliedAt)}</span>}
+          {stepsReached(job).map(({ stage, at }) => (
+            <span key={stage}>
+              {statusLabel(stage)}
+              {at ? ` ${day(at)}` : ''}
+            </span>
+          ))}
           {job.resumeRef && <span>Resume: {resumeLabel(job, resumes, tailored)}</span>}
         </div>
         <TextArea label="Notes" rows={3} placeholder="Contacts, interview dates, follow-ups…" value={notes} onChange={setNotes} onBlur={() => void save()} />
@@ -286,6 +280,8 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
         </EmptyState>
       ) : (
         <>
+          <ApplicationFlowCard jobs={jobs} />
+
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="inline-flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1" role="tablist" aria-label="Filter by status">
               {FILTERS.map((f) => {
@@ -324,7 +320,6 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
           ) : (
             <ul className="space-y-2">
               {visible.map((job) => {
-                const status = STATUSES.find((s) => s.value === job.status)!;
                 return (
                   <li key={job.id} data-testid="job-row" className="flex flex-wrap items-center gap-4 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
                     <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpenId(job.id)}>
@@ -342,13 +337,19 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
                       onChange={(e) => void send('job.update', { id: job.id, patch: { status: e.target.value as JobStatus } })}
                       className="rounded-lg border-0 bg-white py-1.5 pl-3 pr-8 text-[13px] font-medium shadow-sm outline-none ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-brand-600"
                     >
-                      {STATUSES.map((s) => (
-                        <option key={s.value} value={s.value}>
-                          {s.label}
-                        </option>
+                      {STATUS_GROUPS.map((group) => (
+                        <optgroup key={group.label} label={group.label}>
+                          {group.statuses.map((s) => (
+                            <option key={s.value} value={s.value}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
+                      {/* A status from a newer version, kept until it's changed here. */}
+                      {!JOB_STATUSES.some((s) => s.value === job.status) && <option value={job.status}>{statusLabel(job.status)}</option>}
                     </select>
-                    <span className="sr-only">{status.label}</span>
+                    <span className="sr-only">{statusLabel(job.status)}</span>
                     <div className="flex gap-1">
                       <Button variant="ghost" size="sm" aria-label={`Open the posting for ${job.title}`} icon={<ExternalLink size={15} />} onClick={() => void send('tab.open', { url: job.url })} />
                       <Button variant="ghost" size="sm" aria-label={`Delete ${job.title}`} icon={<Trash2 size={15} />} onClick={() => setConfirmDelete(job)} />
