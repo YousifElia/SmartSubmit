@@ -16,6 +16,28 @@ const jobs = (app: App) =>
 
 const panel = (page: Page) => page.locator('smartsubmit-panel');
 
+const DAY = 86_400_000;
+
+/** A tracked job, applied to `appliedAt` (now unless given) when its status is past saved. */
+const trackedJob = (id: string, status: Job['status'], reached?: Job['reached'], appliedAt = Date.now()): Job => ({
+  id,
+  key: `greenhouse:${id}`,
+  site: 'greenhouse',
+  url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+  title: `Job ${id}`,
+  company: 'Acme Robotics',
+  location: 'Windsor, ON',
+  description: '',
+  blocks: [],
+  capturedAt: appliedAt,
+  status,
+  appliedAt: status === 'saved' ? null : appliedAt,
+  resumeRef: null,
+  notes: '',
+  score: null,
+  ...(reached ? { reached } : {}),
+});
+
 test.describe('Jobs', () => {
   test('autofilling logs the job, and pressing Submit marks it applied', async ({ app }) => {
     await app.seed({ resume: sampleResumeDoc() });
@@ -138,27 +160,11 @@ test.describe('Jobs', () => {
   });
 
   test('the chart shows where applications went, and keeps up as they move along', async ({ app }) => {
-    const job = (id: string, status: Job['status'], reached?: Job['reached']): Job => ({
-      id,
-      key: `greenhouse:${id}`,
-      site: 'greenhouse',
-      url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
-      title: `Job ${id}`,
-      company: 'Acme Robotics',
-      location: 'Windsor, ON',
-      description: '',
-      blocks: [],
-      capturedAt: Date.now(),
-      status,
-      appliedAt: status === 'saved' ? null : Date.now(),
-      resumeRef: null,
-      notes: '',
-      score: null,
-      ...(reached ? { reached } : {}),
-    });
+    const job = trackedJob;
     const seeded = [
       job('s1', 'saved'),
-      job('w1', 'applied'),
+      // Applied to almost three weeks ago, with no reply yet.
+      job('w1', 'applied', undefined, Date.now() - 20 * DAY),
       job('w2', 'ghosted'),
       job('r1', 'rejected'),
       job('o1', 'oa', { oa: Date.now() }),
@@ -179,10 +185,12 @@ test.describe('Jobs', () => {
     await expect(chart.locator('[data-node="applied"]')).toHaveAttribute('aria-label', 'Applications: 6 applications');
     await expect(chart.locator('[data-node="applied"] text')).toHaveText('Applications6');
     await expect(chart.locator('[data-node="rejected:applied"]')).toHaveAttribute('aria-label', 'Rejected after applying: 1 application, 17% of all applications');
-    await expect(chart.locator('[data-node="ghosted:applied"]')).toHaveAttribute(
+    // Not heard back yet, but only for a few weeks: waiting, not no answer.
+    await expect(chart.locator('[data-node="waiting:applied"]')).toHaveAttribute(
       'aria-label',
-      'No answer after applying: 2 applications, 33% of all applications, 1 of them still waiting to hear back',
+      'Waiting to hear back: 1 application, 17% of all applications, applied in the last 4 weeks',
     );
+    await expect(chart.locator('[data-node="ghosted:applied"]')).toHaveAttribute('aria-label', 'No answer after applying: 1 application, 17% of all applications');
     await expect(chart.locator('[data-node="accepted"] text')).toHaveText('✓ Accepted1');
     await expect(chart.locator('[data-node="interview2"]')).toHaveCount(0);
 
@@ -207,25 +215,116 @@ test.describe('Jobs', () => {
     await page.keyboard.press('Escape');
     await expect(tooltip).toHaveCount(0);
 
+    // How long until no reply counts as no answer is up to the user.
+    const noAnswerAfter = page.getByLabel('With no reply, an application counts as No answer');
+    await expect(noAnswerAfter).toHaveValue('28');
+    await noAnswerAfter.selectOption('14');
+    await expect(chart.locator('[data-node="waiting:applied"]')).toHaveCount(0);
+    await expect(chart.locator('[data-node="ghosted:applied"]')).toHaveAttribute(
+      'aria-label',
+      'No answer after applying: 2 applications, 33% of all applications, includes 1 with no reply after 2 weeks',
+    );
+    await noAnswerAfter.selectOption('28');
+    await expect(chart.locator('[data-node="waiting:applied"]')).toHaveCount(1);
+
+    // Leaving out the ones that haven't heard back gives the rest the room.
+    const hide = page.getByRole('checkbox', { name: 'Hide unanswered' });
+    await hide.check();
+    await expect(page.getByText('6 applications so far: 2 got an OA, 2 an interview and 1 an offer. Leaving out the 2 that haven’t heard back.')).toBeVisible();
+    await expect(chart.locator('[data-node="applied"]')).toHaveAttribute('aria-label', 'Heard back: 4 applications');
+    await expect(chart.locator('[data-node="rejected:applied"]')).toHaveAttribute('aria-label', 'Rejected after applying: 1 application, 25% of those that heard back');
+    await expect(chart.locator('[data-node="waiting:applied"], [data-node="ghosted:applied"]')).toHaveCount(0);
+    await expect(noAnswerAfter).toHaveCount(0);
+    await hide.uncheck();
+    await expect(chart.locator('[data-node="applied"]')).toHaveAttribute('aria-label', 'Applications: 6 applications');
+
     // The same numbers as a table.
     await page.getByRole('button', { name: 'Table' }).click();
     const table = page.getByTestId('application-flow-table');
     await expect(table.getByRole('row', { name: 'Applications OA 2 33%' })).toBeVisible();
-    await expect(table.getByRole('row', { name: 'Applications No answer (1 still waiting) 2 33%' })).toBeVisible();
+    await expect(table.getByRole('row', { name: 'Applications Waiting 1 17%' })).toBeVisible();
+    await expect(table.getByRole('row', { name: 'Applications No answer 1 17%' })).toBeVisible();
     await expect(table.getByRole('row', { name: 'Offer received Accepted 1 17%' })).toBeVisible();
     await expect(table.getByRole('row', { name: 'OA Still waiting 1 17%' })).toBeVisible();
     await page.getByRole('button', { name: 'Chart' }).click();
 
-    // The details list the steps it went through, with their dates.
+    // The details list the steps it went through, each with a day that can be put right.
     await page.getByTestId('job-row').filter({ hasText: 'Job i1' }).getByRole('button').first().click();
-    await expect(page.getByRole('dialog')).toContainText(/OA \w{3} \d{1,2}, \d{4}/);
-    await expect(page.getByRole('dialog')).toContainText(/1st interview \w{3} \d{1,2}, \d{4}/);
+    const dialog = page.getByRole('dialog');
+    const oaDay = dialog.getByLabel('OA', { exact: true });
+    await expect(oaDay).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+    await expect(dialog.getByLabel('1st interview', { exact: true })).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+    await expect(dialog.getByLabel('Applied', { exact: true })).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+    await oaDay.fill('2026-11-03');
+    await oaDay.blur();
+    const noon = await page.evaluate(() => new Date(2026, 10, 3, 12).getTime());
+    await expect.poll(async () => (await jobs(app)).find((j) => j.id === 'i1')?.reached?.oa).toBe(noon);
+    await expect(oaDay).toHaveValue('2026-11-03');
+    // A day typed in is kept even when the details close straight away.
+    await dialog.getByLabel('1st interview', { exact: true }).fill('2026-11-10');
     await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    const tenth = await page.evaluate(() => new Date(2026, 10, 10, 12).getTime());
+    await expect.poll(async () => (await jobs(app)).find((j) => j.id === 'i1')?.reached).toEqual({ oa: noon, interviewing: tenth });
 
     // Moving one along redraws it.
     await page.getByLabel('Status of Job w1').selectOption('oa');
     await expect(chart.locator('[data-node="oa"]')).toHaveAttribute('aria-label', /^OA: 3 applications/);
-    await expect(chart.locator('[data-node="ghosted:applied"]')).toHaveAttribute('aria-label', 'No answer after applying: 1 application, 17% of all applications');
+    await expect(chart.locator('[data-node="waiting:applied"]')).toHaveCount(0);
     await expect.poll(async () => (await jobs(app)).find((j) => j.id === 'w1')?.reached?.oa).toEqual(expect.any(Number));
+  });
+
+  test('the chart fits the page with every step in use, and scrolls only when it has to', async ({ app }) => {
+    const long = Date.now() - 60 * DAY;
+    const all = { oa: long, interviewing: long, interview2: long, interview3: long, interview4: long, offer: long };
+    const seeded = [
+      ...Array.from({ length: 120 }, (_, i) => trackedJob(`a${i}`, 'applied', undefined, long)),
+      ...Array.from({ length: 40 }, (_, i) => trackedJob(`r${i}`, 'rejected', undefined, long)),
+      trackedJob('o1', 'oa', { oa: long }, long),
+      trackedJob('x1', 'accepted', all, long),
+      trackedJob('x2', 'declined', { interviewing: long, offer: long }, long),
+    ];
+    await app.seed();
+    await app.request('db.mutate', { mutations: seeded.map((j) => ({ op: 'put', collection: 'jobs', id: j.id, data: j })) });
+
+    const page = app.dashboard;
+    await page.bringToFront();
+    await page.evaluate(() => (window.location.hash = '#/jobs'));
+    const chart = page.getByTestId('application-flow');
+    await expect(chart.locator('[data-node="declined"]')).toBeVisible();
+    const fit = () =>
+      chart.evaluate((svg) => ({
+        chart: svg.getBoundingClientRect().width,
+        room: svg.parentElement!.clientWidth,
+        font: svg.querySelector('text')!.getAttribute('font-size'),
+      }));
+
+    // A wide window: every step at full size.
+    await expect.poll(fit).toEqual({ chart: expect.any(Number), room: expect.any(Number), font: '12' });
+    let size = await fit();
+    expect(size.chart).toBeLessThanOrEqual(size.room);
+    await expect(page.getByTestId('flow-more-right')).toHaveCount(0);
+
+    // A little narrower: smaller names, closer together, still no scrolling.
+    await page.setViewportSize({ width: 1200, height: 950 });
+    await expect.poll(async () => (await fit()).font).toBe('11');
+    size = await fit();
+    expect(size.chart).toBeLessThanOrEqual(size.room);
+    await expect(page.getByTestId('flow-more-right')).toHaveCount(0);
+
+    // Narrower still: it scrolls, with a fade where there's more.
+    await page.setViewportSize({ width: 1000, height: 950 });
+    await expect(page.getByTestId('flow-more-right')).toBeVisible();
+    await chart.evaluate((svg) => svg.parentElement!.scrollTo({ left: 10_000 }));
+    await expect(page.getByTestId('flow-more-right')).toHaveCount(0);
+    await expect(page.getByTestId('flow-more-left')).toBeVisible();
+
+    // Hiding the 120 with no answer gives the steps after applying the height.
+    await page.setViewportSize({ width: 1360, height: 950 });
+    // (The node itself: the one rect filled with the 1st interview's color.)
+    const height = () => chart.locator('[data-node="interviewing"] rect[fill="#7352f7"]').evaluate((r) => Number(r.getAttribute('height')));
+    const before = await height();
+    await page.getByRole('checkbox', { name: 'Hide unanswered' }).check();
+    await expect.poll(height).toBeGreaterThan(before * 2);
   });
 });

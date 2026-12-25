@@ -382,4 +382,18 @@ describe('tracking jobs by their key', () => {
     const noted = await updateJob(job.id, { status: 'interviewing', notes: 'Went well' });
     expect(noted).toMatchObject({ status: 'interviewing', notes: 'Went well', reached: { interviewing: expect.any(Number) } });
   });
+
+  it('takes the days the user gives for steps, one at a time, keeping the rest', async () => {
+    const job = await upsertJob(capture('greenhouse:acme/9'), 'applied');
+    await updateJob(job.id, { status: 'oa' });
+    const interviewed = await updateJob(job.id, { status: 'interviewing' });
+    const oaDay = Date.UTC(2026, 10, 3, 12);
+    const dated = await updateJob(job.id, { reached: { oa: oaDay } });
+    expect(dated).toMatchObject({ status: 'interviewing', reached: { oa: oaDay, interviewing: interviewed!.reached!.interviewing } });
+    // Left empty, a step's day isn't known; anything but a step or a time is dropped.
+    const cleared = await updateJob(job.id, { reached: { interviewing: 0, offer: Number.NaN, nope: 5 } as never });
+    expect(cleared!.reached).toEqual({ oa: oaDay, interviewing: 0 });
+    // And the day it was applied to.
+    expect(await updateJob(job.id, { appliedAt: oaDay - 86_400_000 })).toMatchObject({ appliedAt: oaDay - 86_400_000, status: 'interviewing' });
+  });
 });

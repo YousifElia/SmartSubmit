@@ -403,6 +403,13 @@ export interface Settings {
     /** Hosts where the user has hidden the panel. */
     hiddenHosts: string[];
   };
+  /** The chart of where applications went. */
+  applications: {
+    /** Days with no reply after which an application counts as no answer; 0 for only once it's marked. */
+    noAnswerAfterDays: number;
+    /** Leave out applications that haven't heard back, so the steps after get the room. */
+    hideUnanswered: boolean;
+  };
   /** Checking the job lists followed on GitHub (see `Feed`). */
   feeds: {
     /** Minutes between checks. */

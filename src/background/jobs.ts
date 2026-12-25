@@ -4,7 +4,7 @@ import type { JobCapture } from '@/core/jobs/extract';
 import { jobKeywords, matchResume, resumeText, type MatchReport } from '@/core/jobs/keywords';
 import { jobFileName, renderJobPdf } from '@/core/pdf/jobTemplate';
 import * as db from '@/core/storage/db';
-import { RANK, rankOf, withStatus } from '@/core/jobs/status';
+import { RANK, rankOf, STAGES, withStatus } from '@/core/jobs/status';
 import type { Job, JobStatus, Rec, RichBlock } from '@/core/types';
 import { bytesToBase64 } from '@/core/util/base64';
 import { deepEqual } from '@/core/util/equal';
@@ -114,13 +114,25 @@ async function upsertNow(capture: JobCapture, status?: JobStatus, resume?: Resum
   return job;
 }
 
+/** Only the steps there are, each with a time or 0 for not known. */
+function stepDates(reached: NonNullable<JobPatch['reached']>): NonNullable<Job['reached']> {
+  const clean: NonNullable<Job['reached']> = {};
+  for (const stage of STAGES) {
+    const at = reached[stage];
+    if (typeof at === 'number' && Number.isFinite(at) && at >= 0) clean[stage] = at;
+  }
+  return clean;
+}
+
 export async function updateJob(id: string, patch: JobPatch): Promise<Job | null> {
   const job = await db.get('jobs', id);
   if (!job) return null;
   const now = Date.now();
-  const { status, ...rest } = patch;
+  const { status, reached, ...rest } = patch;
   // A new status also notes the step it reaches (see `withStatus`).
-  const next: Job = status && status !== job.status ? { ...withStatus(job, status, now), ...rest } : { ...job, ...rest };
+  let next: Job = status && status !== job.status ? { ...withStatus(job, status, now), ...rest } : { ...job, ...rest };
+  // The days the user gave for steps go over the ones noted.
+  if (reached) next = { ...next, reached: { ...next.reached, ...stepDates(reached) } };
   // Moving to "applied" or beyond stamps the date, unless the user set one.
   if (status && rankOf(status) >= RANK.applied && !next.appliedAt && patch.appliedAt === undefined) next.appliedAt = now;
   if (status && rankOf(status) < RANK.applied && patch.appliedAt === undefined) next.appliedAt = null;

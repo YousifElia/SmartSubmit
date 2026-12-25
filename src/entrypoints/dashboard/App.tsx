@@ -135,7 +135,8 @@ export function App() {
         </p>
       </aside>
       <main className="min-w-0 flex-1 px-8 py-8">
-        <div className="mx-auto max-w-4xl">
+        {/* The applications get more room, for the chart of where they went and the longer rows. */}
+        <div className={cx('mx-auto', active === '/jobs' ? 'max-w-6xl' : 'max-w-4xl')}>
           <Page route={route} navigate={navigate} />
         </div>
       </main>
