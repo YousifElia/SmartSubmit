@@ -292,29 +292,30 @@ test.describe('Jobs', () => {
     await page.evaluate(() => (window.location.hash = '#/jobs'));
     const chart = page.getByTestId('application-flow');
     await expect(chart.locator('[data-node="declined"]')).toBeVisible();
+    // Once the chart has caught up with the window: whether it scrolls, and how big its names are.
+    const settle = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
     const fit = () =>
       chart.evaluate((svg) => ({
-        chart: svg.getBoundingClientRect().width,
-        room: svg.parentElement!.clientWidth,
+        scrolls: svg.getBoundingClientRect().width > svg.parentElement!.clientWidth + 1,
         font: svg.querySelector('text')!.getAttribute('font-size'),
       }));
+    const fades = () => page.getByTestId('flow-more-right').count();
 
-    // A wide window: every step at full size.
-    await expect.poll(fit).toEqual({ chart: expect.any(Number), room: expect.any(Number), font: '12' });
-    let size = await fit();
-    expect(size.chart).toBeLessThanOrEqual(size.room);
-    await expect(page.getByTestId('flow-more-right')).toHaveCount(0);
-
-    // A little narrower: smaller names, closer together, still no scrolling.
-    await page.setViewportSize({ width: 1200, height: 950 });
-    await expect.poll(async () => (await fit()).font).toBe('11');
-    size = await fit();
-    expect(size.chart).toBeLessThanOrEqual(size.room);
-    await expect(page.getByTestId('flow-more-right')).toHaveCount(0);
-
-    // Narrower still: it scrolls, with a fade where there's more.
-    await page.setViewportSize({ width: 1000, height: 950 });
-    await expect(page.getByTestId('flow-more-right')).toBeVisible();
+    // As the window narrows: every step at full size while it fits, then
+    // smaller names closer together, and only then does it scroll, with a
+    // fade where there's more. (Where each starts depends on the fonts.)
+    const stages: number[] = [];
+    for (let width = 1400; width >= 900; width -= 20) {
+      await page.setViewportSize({ width, height: 950 });
+      await settle();
+      const { scrolls, font } = await fit();
+      expect(scrolls && font === '12', `scrolls at full size at ${width}px`).toBe(false);
+      expect(await fades(), `fade at ${width}px`).toBe(scrolls ? 1 : 0);
+      stages.push(font === '12' ? 0 : scrolls ? 2 : 1);
+    }
+    expect(stages).toEqual([...stages].sort((a, b) => a - b));
+    expect(new Set(stages)).toEqual(new Set([0, 1, 2]));
+    // Scrolled to the end, the fade moves to the other side.
     await chart.evaluate((svg) => svg.parentElement!.scrollTo({ left: 10_000 }));
     await expect(page.getByTestId('flow-more-right')).toHaveCount(0);
     await expect(page.getByTestId('flow-more-left')).toBeVisible();
