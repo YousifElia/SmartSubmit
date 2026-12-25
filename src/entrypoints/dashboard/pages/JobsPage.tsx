@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BriefcaseBusiness, Download, ExternalLink, FileDown, Search, Sparkles, Trash2, UsersRound } from 'lucide-react';
 import { jobsToCsv } from '@/core/jobs/csv';
 import type { MatchReport } from '@/core/jobs/keywords';
-import { isClosed, JOB_STATUSES, ROUNDS, STATUS_GROUPS, statusLabel, stepsReached } from '@/core/jobs/status';
+import { isApplied, isClosed, JOB_STATUSES, ROUNDS, STATUS_GROUPS, statusLabel, stepsReached } from '@/core/jobs/status';
 import { send } from '@/core/messages';
 import { SITE_NAMES, type SiteId } from '@/core/sites';
 import * as db from '@/core/storage/db';
@@ -28,6 +28,66 @@ const matches = (filter: Filter, job: Job) => (FILTERS.find((f) => f.value === f
 
 function day(ms: number | null): string {
   return ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+}
+
+/** A time as the value of a date field, the day it falls on here: "2026-12-20". Empty for none. */
+function dateValue(ms: number | null): string {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** A date field's value as a time: midday that day, so it stays the same day an hour or two away. Null unless a full, likely date. */
+function dateTime(value: string): number | null {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!parts) return null;
+  const [year, month, date] = parts.slice(1).map(Number) as [number, number, number];
+  if (year < 1970) return null;
+  const at = new Date(year, month - 1, date, 12);
+  return at.getMonth() === month - 1 ? at.getTime() : null;
+}
+
+/** A day the user can correct. Saved when they leave the field; left empty, it's not known, unless it has to be. */
+function DateField({ label, at, required, onSave }: { label: string; at: number | null; required?: boolean; onSave: (at: number) => void }) {
+  const [value, setValue] = useState(dateValue(at));
+  const editing = useRef(false);
+  // Keeps up with changes made elsewhere, unless it's being typed in.
+  useEffect(() => {
+    if (!editing.current) setValue(dateValue(at));
+  }, [at]);
+  const save = () => {
+    editing.current = false;
+    const next = value ? dateTime(value) : required ? null : 0;
+    if (next === null) setValue(dateValue(at));
+    else if (dateValue(next) !== dateValue(at)) onSave(next);
+  };
+  // A day typed in is kept even when the details close before the field is left.
+  const saveOnClose = useRef(save);
+  saveOnClose.current = save;
+  useEffect(
+    () => () => {
+      if (editing.current) saveOnClose.current();
+    },
+    [],
+  );
+  return <TextField type="date" label={label} value={value} onChange={setValue} onFocus={() => (editing.current = true)} onBlur={save} />;
+}
+
+/** When it was applied to, and when it reached each step since. */
+function StepDates({ job }: { job: Job }) {
+  if (!isApplied(job.status)) return null;
+  return (
+    <fieldset>
+      <legend className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-slate-500">Dates</legend>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <DateField label="Applied" at={job.appliedAt} required onSave={(appliedAt) => void send('job.update', { id: job.id, patch: { appliedAt } })} />
+        {stepsReached(job).map(({ stage, at }) => (
+          <DateField key={stage} label={statusLabel(stage)} at={at} onSave={(day) => void send('job.update', { id: job.id, patch: { reached: { [stage]: day } } })} />
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs leading-relaxed text-slate-500">Each starts as the day the status changed. Change it if it happened on another day.</p>
+    </fieldset>
+  );
 }
 
 function scoreTone(score: number): 'green' | 'amber' | 'red' {
@@ -218,15 +278,9 @@ function JobDetails({ job, resumes, tailored, onClose, navigate }: { job: Job; r
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500">
           <span>From {SITE_NAMES[job.site as SiteId] ?? 'the web'}</span>
           <span>Saved {day(job.capturedAt)}</span>
-          {job.appliedAt && <span>Applied {day(job.appliedAt)}</span>}
-          {stepsReached(job).map(({ stage, at }) => (
-            <span key={stage}>
-              {statusLabel(stage)}
-              {at ? ` ${day(at)}` : ''}
-            </span>
-          ))}
           {job.resumeRef && <span>Resume: {resumeLabel(job, resumes, tailored)}</span>}
         </div>
+        <StepDates job={job} />
         <TextArea label="Notes" rows={3} placeholder="Contacts, interview dates, follow-ups…" value={notes} onChange={setNotes} onBlur={() => void save()} />
         <MatchPanel job={job} resumes={resumes} />
         <div>

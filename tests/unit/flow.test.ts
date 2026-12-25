@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applicationFlow, flowSummary, nodeTitle, percent, type ApplicationFlow } from '@/core/jobs/flow';
+import { applicationFlow, flowSummary, nodeTitle, percent, waitLength, type ApplicationFlow } from '@/core/jobs/flow';
 import type { Job, JobStatus } from '@/core/types';
 
 let n = 0;
@@ -22,6 +22,7 @@ const job = (status: JobStatus, reached?: Job['reached']): Job => ({
   ...(reached ? { reached } : {}),
 });
 const many = (count: number, make: () => Job) => Array.from({ length: count }, make);
+const DAY = 86_400_000;
 
 const node = (flow: ApplicationFlow, id: string) => flow.nodes.find((x) => x.id === id);
 const value = (flow: ApplicationFlow, source: string, target: string) => flow.links.find((l) => l.source === source && l.target === target)?.value ?? 0;
@@ -69,9 +70,11 @@ describe('applicationFlow', () => {
     expect(value(flow, 'applied', 'offer')).toBe(1);
   });
 
-  it('ends each one after the step it stopped at, with those still waiting for any reply as no answer', () => {
+  it('ends each one after the step it stopped at, with those that waited weeks for any reply as no answer', () => {
+    // Applied to long ago, never marked: they count as no answer.
     expect(value(flow, 'applied', 'ghosted:applied')).toBe(8);
-    expect(node(flow, 'ghosted:applied')).toMatchObject({ value: 8, waiting: 5, label: 'No answer', after: 'applied' });
+    expect(node(flow, 'ghosted:applied')).toMatchObject({ value: 8, overdue: 5, label: 'No answer', after: 'applied' });
+    expect(node(flow, 'waiting:applied')).toBeUndefined();
     expect(value(flow, 'applied', 'rejected:applied')).toBe(4);
     expect(value(flow, 'applied', 'withdrawn:applied')).toBe(1);
     expect(value(flow, 'oa', 'rejected:oa')).toBe(1);
@@ -118,7 +121,69 @@ describe('applicationFlow', () => {
   });
 
   it('is empty with nothing applied to', () => {
-    expect(applicationFlow([job('saved'), job('started')])).toEqual({ total: 0, nodes: [], links: [] });
+    expect(applicationFlow([job('saved'), job('started')])).toEqual({ total: 0, hidden: 0, scope: 'all', noAnswerAfterDays: 28, nodes: [], links: [] });
+  });
+});
+
+describe('waiting for a reply', () => {
+  const applied = (at: number | null) => ({ ...job('applied'), appliedAt: at, capturedAt: 1_000 });
+
+  it('counts one with no reply as waiting, until it has waited the weeks given', () => {
+    const now = 100 * DAY;
+    const flow = applicationFlow([applied(now - 3 * DAY), applied(now - 27 * DAY), applied(now - 28 * DAY), applied(now - 90 * DAY), job('ghosted')], { now });
+    expect(node(flow, 'waiting:applied')).toMatchObject({ value: 2, label: 'Waiting', kind: 'outcome', after: 'applied', column: 1 });
+    expect(node(flow, 'ghosted:applied')).toMatchObject({ value: 3, overdue: 2 });
+    expect(value(flow, 'applied', 'waiting:applied')).toBe(2);
+    expect(nodeTitle(node(flow, 'waiting:applied')!)).toBe('Waiting to hear back');
+  });
+
+  it('waits as long as asked, or until it is marked', () => {
+    const now = 100 * DAY;
+    const jobs = [applied(now - 10 * DAY), applied(now - 50 * DAY)];
+    expect(node(applicationFlow(jobs, { now, noAnswerAfterDays: 7 }), 'ghosted:applied')!.value).toBe(2);
+    expect(node(applicationFlow(jobs, { now, noAnswerAfterDays: 42 }), 'waiting:applied')!.value).toBe(1);
+    const never = applicationFlow(jobs, { now, noAnswerAfterDays: 0 });
+    expect(node(never, 'waiting:applied')!.value).toBe(2);
+    expect(node(never, 'ghosted:applied')).toBeUndefined();
+  });
+
+  it('goes by when it was saved if it has no applied date', () => {
+    const flow = applicationFlow([applied(null)], { now: 1_000 + 2 * DAY });
+    expect(node(flow, 'waiting:applied')!.value).toBe(1);
+  });
+
+  it('puts waiting right below the next step, above the endings', () => {
+    const now = 100 * DAY;
+    const flow = applicationFlow([applied(now), job('oa', { oa: 1 }), job('rejected'), job('ghosted'), job('withdrawn')], { now });
+    expect(flow.nodes.map((x) => x.id)).toEqual(['applied', 'oa', 'waiting:applied', 'rejected:applied', 'ghosted:applied', 'withdrawn:applied']);
+  });
+});
+
+describe('leaving out the unanswered', () => {
+  const flow = applicationFlow(JOBS, { hideUnanswered: true });
+
+  it('leaves out those with no reply after applying, keeping those turned down', () => {
+    // 5 never marked, 3 marked no answer, 1 withdrawn before hearing back.
+    expect(flow.hidden).toBe(9);
+    expect(flow.total).toBe(13);
+    expect(flow.scope).toBe('replied');
+    expect(node(flow, 'applied')).toMatchObject({ value: 13, label: 'Heard back' });
+    expect(node(flow, 'rejected:applied')!.value).toBe(4);
+    expect(node(flow, 'ghosted:applied')).toBeUndefined();
+    expect(node(flow, 'waiting:applied')).toBeUndefined();
+    expect(node(flow, 'withdrawn:applied')).toBeUndefined();
+  });
+
+  it('keeps every step after applying as it was', () => {
+    const all = applicationFlow(JOBS);
+    for (const id of ['oa', 'interviewing', 'interview2', 'interview3', 'offer', 'accepted', 'declined', 'ghosted:interviewing']) {
+      expect(node(flow, id)!.value, id).toBe(node(all, id)!.value);
+    }
+  });
+
+  it('hides nothing when everything heard back', () => {
+    const replied = applicationFlow([job('rejected'), job('oa', { oa: 1 })], { hideUnanswered: true });
+    expect(replied).toMatchObject({ total: 2, hidden: 0 });
   });
 });
 
@@ -130,6 +195,13 @@ describe('words for the chart', () => {
     expect(nodeTitle(node(flow, 'ghosted:applied')!)).toBe('No answer after applying');
     expect(nodeTitle(node(flow, 'accepted')!)).toBe('Accepted the offer');
     expect(nodeTitle(node(flow, 'interview2')!)).toBe('2nd interview');
+  });
+
+  it('says how long in weeks when it can', () => {
+    expect(waitLength(28)).toBe('4 weeks');
+    expect(waitLength(7)).toBe('1 week');
+    expect(waitLength(10)).toBe('10 days');
+    expect(waitLength(1)).toBe('1 day');
   });
 
   it('rounds shares, never showing a sliver as nothing', () => {
