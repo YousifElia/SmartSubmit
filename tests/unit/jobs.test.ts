@@ -396,4 +396,17 @@ describe('tracking jobs by their key', () => {
     // And the day it was applied to.
     expect(await updateJob(job.id, { appliedAt: oaDay - 86_400_000 })).toMatchObject({ appliedAt: oaDay - 86_400_000, status: 'interviewing' });
   });
+
+  it('notes the day an application ended, which the user can correct once it has', async () => {
+    const job = await upsertJob(capture('greenhouse:acme/10'), 'applied');
+    // Still open: there's no end to set.
+    expect(await updateJob(job.id, { endedAt: 5 })).not.toHaveProperty('endedAt');
+    const before = Date.now();
+    const rejected = await updateJob(job.id, { status: 'rejected' });
+    expect(rejected!.endedAt).toBeGreaterThanOrEqual(before);
+    const day = Date.UTC(2026, 10, 20, 12);
+    expect(await updateJob(job.id, { endedAt: day })).toMatchObject({ status: 'rejected', endedAt: day });
+    expect((await updateJob(job.id, { endedAt: Number.NaN }))!.endedAt).toBe(day);
+    expect(await updateJob(job.id, { status: 'oa' })).not.toHaveProperty('endedAt');
+  });
 });

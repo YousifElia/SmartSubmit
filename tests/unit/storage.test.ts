@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { emptyProfile, withDefaults } from '@/core/defaults';
+import { defaultSettings, emptyProfile, withDefaults } from '@/core/defaults';
 import * as db from '@/core/storage/db';
 import type { SavedAnswer } from '@/core/types';
 
@@ -196,5 +196,11 @@ describe('withDefaults', () => {
   it('keeps stored arrays as they are', () => {
     const merged = withDefaults(emptyProfile(), { education: [{ id: 'e1', school: 'UWindsor' }] });
     expect(merged.education).toHaveLength(1);
+  });
+
+  it('keeps what was stored in a field that is empty by default', () => {
+    const merged = withDefaults(defaultSettings(), { applications: { range: 'since', since: 1_790_000_000_000 } });
+    expect(merged.applications).toEqual({ noAnswerAfterDays: 28, hideUnanswered: false, range: 'since', since: 1_790_000_000_000 });
+    expect(withDefaults(defaultSettings(), {}).applications.since).toBeNull();
   });
 });

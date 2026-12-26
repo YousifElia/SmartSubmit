@@ -31,12 +31,16 @@ export interface FlowNode {
    * counted as no answer, having gone too long without a reply.
    */
   overdue: number;
+  /** The jobs that reached it. */
+  ids: string[];
 }
 
 export interface FlowLink {
   source: string;
   target: string;
   value: number;
+  /** The jobs that went this way. */
+  ids: string[];
 }
 
 export interface FlowOptions {
@@ -113,7 +117,7 @@ export function applicationFlow(jobs: Job[], options: FlowOptions = {}): Applica
     let node = nodes.get(key);
     if (!node) {
       const label = key === 'applied' && scope === 'replied' ? 'Heard back' : STEP_LABELS[key];
-      nodes.set(key, (node = { id: key, kind: 'step', key, label, column: STEP_COLUMN[key], value: 0, waiting: 0, overdue: 0 }));
+      nodes.set(key, (node = { id: key, kind: 'step', key, label, column: STEP_COLUMN[key], value: 0, waiting: 0, overdue: 0, ids: [] }));
     }
     return node;
   };
@@ -122,15 +126,21 @@ export function applicationFlow(jobs: Job[], options: FlowOptions = {}): Applica
     let node = nodes.get(id);
     if (!node) {
       const column = key === 'accepted' || key === 'declined' ? STEP_COLUMN.offer + 1 : STEP_COLUMN[after] + 1;
-      nodes.set(id, (node = { id, kind: 'outcome', key, after, label: END_LABELS[key], column, value: 0, waiting: 0, overdue: 0 }));
+      nodes.set(id, (node = { id, kind: 'outcome', key, after, label: END_LABELS[key], column, value: 0, waiting: 0, overdue: 0, ids: [] }));
     }
     return node;
   };
-  const link = (source: FlowNode, target: FlowNode) => {
+  const link = (source: FlowNode, target: FlowNode, job: string) => {
     const id = `${source.id}>${target.id}`;
     const existing = links.get(id);
-    if (existing) existing.value++;
-    else links.set(id, { source: source.id, target: target.id, value: 1 });
+    if (existing) {
+      existing.value++;
+      existing.ids.push(job);
+    } else links.set(id, { source: source.id, target: target.id, value: 1, ids: [job] });
+  };
+  const reach = (node: FlowNode, job: string) => {
+    node.value++;
+    node.ids.push(job);
   };
 
   for (const job of jobs) {
@@ -143,19 +153,19 @@ export function applicationFlow(jobs: Job[], options: FlowOptions = {}): Applica
     }
     total++;
     const steps = path.steps.map(step);
-    for (const node of steps) node.value++;
-    for (let i = 1; i < steps.length; i++) link(steps[i - 1]!, steps[i]!);
+    for (const node of steps) reach(node, job.id);
+    for (let i = 1; i < steps.length; i++) link(steps[i - 1]!, steps[i]!, job.id);
     const last = steps.at(-1)!;
     if (path.outcome) {
       const stop = end(path.outcome, last.key as FlowStep);
-      stop.value++;
-      link(last, stop);
+      reach(stop, job.id);
+      link(last, stop, job.id);
     } else if (last.key === 'applied') {
       const overdue = days > 0 && now - (job.appliedAt ?? job.capturedAt) >= days * DAY;
       const stop = end(overdue ? 'ghosted' : 'waiting', 'applied');
-      stop.value++;
+      reach(stop, job.id);
       if (overdue) stop.overdue++;
-      link(last, stop);
+      link(last, stop, job.id);
     } else last.waiting++;
   }
 
@@ -211,9 +221,13 @@ export function percent(value: number, of: number): string {
 /** "1 application", "12 applications". */
 export const applications = (n: number) => `${n} ${n === 1 ? 'application' : 'applications'}`;
 
-/** One sentence on how far applications got: "40 applications so far: 6 got an OA, 4 an interview and 1 an offer." */
-export function flowSummary(flow: ApplicationFlow): string {
-  if (flow.total === 0) return 'No applications sent yet.';
+/**
+ * One sentence on how far applications got: "40 applications so far: 6 got
+ * an OA, 4 an interview and 1 an offer." `when` says which: "so far", "in
+ * the last 3 months".
+ */
+export function flowSummary(flow: ApplicationFlow, when = 'so far'): string {
+  if (flow.total === 0) return when === 'so far' ? 'No applications sent yet.' : `No applications sent ${when}.`;
   const reached = (key: FlowStep) => flow.nodes.find((n) => n.id === key)?.value ?? 0;
   const parts = [
     [reached('oa'), 'an OA'],
@@ -222,8 +236,47 @@ export function flowSummary(flow: ApplicationFlow): string {
   ]
     .filter(([n]) => (n as number) > 0)
     .map(([n, what], i) => `${n} ${i === 0 ? 'got ' : ''}${what}`);
-  const start = `${applications(flow.total)} so far`;
+  const start = `${applications(flow.total)} ${when}`;
   if (parts.length === 0) return `${start}, with no OA, interview or offer yet.`;
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
   return `${start}: ${list}.`;
+}
+
+// ───────────────────────────── Picking ─────────────────────────────
+
+/** A band's id: where it comes from and goes to, "oa>interviewing". */
+export const linkId = (link: Pick<FlowLink, 'source' | 'target'>) => `${link.source}>${link.target}`;
+
+/** Part of the chart picked to list its applications: a step or ending, a band between two, or the ones still waiting at a step. */
+export type FlowPick = { node: string } | { link: string } | { waiting: string };
+
+export const samePick = (a: FlowPick | null, b: FlowPick) => JSON.stringify(a) === JSON.stringify(b);
+
+/** What a node's applications are, as a heading for the list of them: "Reached the OA", "Rejected after the OA". */
+function nodeHeading(node: FlowNode, flow: ApplicationFlow): string {
+  if (node.id === 'applied') return flow.scope === 'all' ? 'All applications' : 'Heard back';
+  return node.kind === 'step' ? `Reached ${STEP_PHRASE[node.key as FlowStep]}` : nodeTitle(node);
+}
+
+/** The applications in what's picked, and what to call them; null once it's no longer in the chart. */
+export function pickedJobs(flow: ApplicationFlow, pick: FlowPick): { label: string; ids: string[] } | null {
+  const byId = new Map(flow.nodes.map((n) => [n.id, n]));
+  if ('node' in pick) {
+    const node = byId.get(pick.node);
+    return node ? { label: nodeHeading(node, flow), ids: node.ids } : null;
+  }
+  if ('link' in pick) {
+    const link = flow.links.find((l) => linkId(l) === pick.link);
+    const source = link && byId.get(link.source);
+    const target = link && byId.get(link.target);
+    if (!link || !source || !target) return null;
+    const label = target.kind === 'step' ? `From ${STEP_PHRASE[source.key as FlowStep]} to ${STEP_PHRASE[target.key as FlowStep]}` : nodeTitle(target);
+    return { label, ids: link.ids };
+  }
+  // Those still waiting at a step: the ones that reached it and went nowhere from it yet.
+  const step = byId.get(pick.waiting);
+  if (!step || step.kind !== 'step') return null;
+  const moved = new Set(flow.links.filter((l) => l.source === step.id).flatMap((l) => l.ids));
+  const ids = step.ids.filter((id) => !moved.has(id));
+  return ids.length ? { label: `Waiting to hear back after ${STEP_PHRASE[step.key as FlowStep]}`, ids } : null;
 }

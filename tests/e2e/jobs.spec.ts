@@ -152,7 +152,7 @@ test.describe('Jobs', () => {
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
     const csv = readFileSync(await download.path(), 'utf8').replace(/^﻿/, '');
     const lines = csv.trim().split('\r\n');
-    expect(lines[0]).toBe('Company,Job title,Location,Status,Applied,Steps,Saved,Keyword match,Resume,Link,Notes');
+    expect(lines[0]).toBe('Company,Job title,Location,Status,Applied,Steps,Ended,Saved,Keyword match,Resume,Link,Notes');
     expect(csv).toMatch(/,1st interview \d{4}-\d{2}-\d{2},/);
     expect(lines).toHaveLength(3);
     expect(csv).toContain('Interview with Sam on Friday');
@@ -272,6 +272,193 @@ test.describe('Jobs', () => {
     await expect(chart.locator('[data-node="oa"]')).toHaveAttribute('aria-label', /^OA: 3 applications/);
     await expect(chart.locator('[data-node="waiting:applied"]')).toHaveCount(0);
     await expect.poll(async () => (await jobs(app)).find((j) => j.id === 'w1')?.reached?.oa).toEqual(expect.any(Number));
+  });
+
+  test('picking part of the chart, or a group compared, lists those applications', async ({ app }) => {
+    const job = trackedJob;
+    const ago = (days: number) => Date.now() - days * DAY;
+    const seeded = [
+      job('s1', 'saved'),
+      job('a1', 'applied', undefined, ago(40)),
+      job('a2', 'applied', undefined, ago(5)),
+      { ...job('r1', 'rejected', { oa: ago(44) }, ago(50)), site: 'lever' as const },
+      job('r2', 'rejected', { oa: 0 }, ago(200)),
+      job('i1', 'interviewing', { oa: ago(15), interviewing: ago(10) }, ago(20)),
+      job('o1', 'oa', { oa: ago(6) }, ago(10)),
+    ];
+    const referral = {
+      id: 'p1',
+      name: 'Sam Lee',
+      company: 'Acme Robotics',
+      title: 'Engineer',
+      linkedin: '',
+      email: '',
+      relationship: 'Classmate',
+      status: 'referred',
+      jobIds: ['i1'],
+      notes: '',
+      askedAt: null,
+      createdAt: 1,
+    };
+    await app.seed();
+    await app.request('db.mutate', {
+      mutations: [...seeded.map((j) => ({ op: 'put', collection: 'jobs', id: j.id, data: j })), { op: 'put', collection: 'referrals', id: 'p1', data: referral }],
+    });
+
+    const page = app.dashboard;
+    await page.bringToFront();
+    await page.evaluate(() => (window.location.hash = '#/jobs'));
+    const chart = page.getByTestId('application-flow');
+    const rows = page.getByTestId('job-row');
+    const picked = page.getByTestId('picked');
+    await expect(rows).toHaveCount(7);
+    await expect(picked).toHaveCount(0);
+
+    // A step or an ending lists the applications in it, and picking it again lists them all.
+    const rejectedAfterOa = chart.locator('[data-node="rejected:oa"]');
+    await rejectedAfterOa.click();
+    await expect(picked).toHaveText(/Rejected after the OA · 2 applications/);
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'Job r1' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: 'Job r2' })).toHaveCount(1);
+    await expect(rejectedAfterOa).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('status')).toHaveText('Listing 2 applications: Rejected after the OA');
+    await rejectedAfterOa.click();
+    await expect(picked).toHaveCount(0);
+    await expect(rows).toHaveCount(7);
+
+    // Picking one brings the list into view; back up to the chart once that's done.
+    let last = -1;
+    await expect.poll(async () => last === (last = await page.evaluate(() => window.scrollY))).toBe(true);
+    await chart.scrollIntoViewIfNeeded();
+    // So does a band between two steps. (One that runs straight has no height to click in the middle of.)
+    const middle = await chart.locator('[data-link="oa>interviewing"]').evaluate((band) => {
+      const box = band.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
+    await page.mouse.click(middle.x, middle.y);
+    await expect(picked).toHaveText(/From the OA to the 1st interview · 1 application/);
+    await expect(rows).toHaveCount(1);
+    // A status tab lists by status again.
+    await page.getByRole('tab', { name: /^Closed/ }).click();
+    await expect(picked).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await page.getByRole('tab', { name: /^All/ }).click();
+
+    // From the keyboard too.
+    await chart.locator('[data-node="oa"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(picked).toHaveText(/Reached the OA · 4 applications/);
+    await expect(chart.locator('[data-node="oa"]')).toHaveAttribute('aria-pressed', 'true');
+    // Search still narrows it down.
+    await page.getByLabel('Search applications').fill('Job o1');
+    await expect(rows).toHaveCount(1);
+    await page.getByLabel('Search applications').fill('');
+    await picked.getByRole('button', { name: 'Show all' }).click();
+    await expect(picked).toHaveCount(0);
+
+    // And from the table: those still waiting at a step.
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    const table = page.getByTestId('application-flow-table');
+    await table.getByRole('row', { name: /^OA Still waiting/ }).getByRole('button').click();
+    await expect(picked).toHaveText(/Waiting to hear back after the OA · 1 application/);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Job o1');
+    await page.getByRole('button', { name: 'Chart', exact: true }).click();
+
+    // Moving one on takes it out of what's listed.
+    await page.getByLabel('Status of Job o1').selectOption('interviewing');
+    await expect(picked).toHaveCount(0);
+    await expect(rows).toHaveCount(7);
+
+    // What works: how far each group got, side by side.
+    const works = page.getByTestId('what-works');
+    await expect(works.getByRole('row', { name: /^Referred 1 100% \(1 of 1\) 100% \(1 of 1\) 0% \(0 of 1\)$/ })).toBeVisible();
+    await expect(works.getByRole('row', { name: /^No referral 5 / })).toBeVisible();
+    await works.getByRole('button', { name: 'Referred' }).click();
+    await expect(picked).toHaveText(/Referral: Referred · 1 application/);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Job i1');
+    await page.getByLabel('Compare by').selectOption('site');
+    await expect(works.getByRole('row', { name: /^Greenhouse 5 / })).toBeVisible();
+    await works.getByRole('button', { name: 'Lever' }).click();
+    await expect(picked).toHaveText(/Job site: Lever · 1 application/);
+    await expect(rows.first()).toContainText('Job r1');
+    await works.getByRole('button', { name: 'Lever' }).click();
+    await expect(picked).toHaveCount(0);
+  });
+
+  test('the charts cover the time picked, say how long steps took, and save as a picture', async ({ app }) => {
+    const job = trackedJob;
+    const ago = (days: number) => Date.now() - days * DAY;
+    const seeded = [
+      job('a1', 'applied', undefined, ago(40)),
+      job('r1', 'rejected', { oa: ago(44) }, ago(50)),
+      { ...job('r2', 'rejected', undefined, ago(200)), endedAt: ago(190) },
+      job('i1', 'interviewing', { oa: ago(15), interviewing: ago(10) }, ago(20)),
+      job('o1', 'oa', { oa: ago(6) }, ago(10)),
+    ];
+    await app.seed();
+    await app.request('db.mutate', { mutations: seeded.map((j) => ({ op: 'put', collection: 'jobs', id: j.id, data: j })) });
+
+    const page = app.dashboard;
+    await page.bringToFront();
+    await page.evaluate(() => (window.location.hash = '#/jobs'));
+    const chart = page.getByTestId('application-flow');
+    await expect(page.getByText('5 applications so far: 3 got an OA and 1 an interview.')).toBeVisible();
+
+    // How long it took: the typical days, and how many they're told from.
+    const timing = page.getByTestId('timing');
+    await expect(timing.getByRole('listitem').nth(0)).toHaveText('To a first reply6 days4 applications, 4–10 days');
+    await expect(timing.getByRole('listitem').nth(1)).toHaveText('1st interview to offer–No dates to go by yet');
+
+    // A shorter time leaves out what was sent before it.
+    const range = page.getByLabel('Applications sent');
+    await range.selectOption('3m');
+    await expect(page.getByText('4 applications in the last 3 months: 3 got an OA and 1 an interview.')).toBeVisible();
+    await expect(chart.locator('[data-node="rejected:applied"]')).toHaveCount(0);
+    await expect(timing.getByRole('listitem').nth(0)).toHaveText('To a first reply5 days3 applications, 4–6 days');
+    // The list below still has them all.
+    await expect(page.getByTestId('job-row')).toHaveCount(5);
+
+    // Or since a day picked: three months back to start with.
+    await range.selectOption('since');
+    const since = page.getByLabel('Sent since');
+    await expect(since).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+    const day = await page.evaluate((at) => {
+      const d = new Date(at);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }, ago(30));
+    await since.fill(day);
+    await expect(page.getByText(/^2 applications since .+: 2 got an OA and 1 an interview\.$/)).toBeVisible();
+    // Kept for next time.
+    await page.reload();
+    await expect(page.getByLabel('Applications sent')).toHaveValue('since');
+    await expect(page.getByLabel('Sent since')).toHaveValue(day);
+    await expect(page.getByText(/^2 applications since /)).toBeVisible();
+    await page.getByLabel('Applications sent').selectOption('all');
+    await expect(page.getByText('5 applications so far: 3 got an OA and 1 an interview.')).toBeVisible();
+
+    // The chart as a picture to share: twice the size it's drawn at, at least 960 wide.
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save image' }).click()]);
+    expect(download.suggestedFilename()).toMatch(/^smartsubmit-applications-\d{4}-\d{2}-\d{2}\.png$/);
+    const png = readFileSync(await download.path());
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    expect(png.readUInt32BE(16)).toBeGreaterThanOrEqual(1920);
+
+    // The day an application ended can be put right in its details.
+    await page.getByTestId('job-row').filter({ hasText: 'Job r1' }).getByRole('button').first().click();
+    const ended = page.getByRole('dialog').getByLabel('Rejected', { exact: true });
+    await expect(ended).toHaveValue('');
+    const rejectedOn = await page.evaluate((at) => {
+      const d = new Date(at);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }, ago(41));
+    await ended.fill(rejectedOn);
+    await ended.blur();
+    await expect.poll(async () => (await jobs(app)).find((j) => j.id === 'r1')?.endedAt).toEqual(expect.any(Number));
+    await page.keyboard.press('Escape');
+    await expect(timing.getByRole('listitem').nth(0)).toHaveText('To a first reply6 days4 applications, 4–10 days');
   });
 
   test('the chart fits the page with every step in use, and scrolls only when it has to', async ({ app }) => {

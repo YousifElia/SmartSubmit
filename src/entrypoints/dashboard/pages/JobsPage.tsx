@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, Download, ExternalLink, FileDown, Search, Sparkles, Trash2, UsersRound } from 'lucide-react';
+import { BriefcaseBusiness, Download, ExternalLink, FileDown, ListFilter, Search, Sparkles, Trash2, UsersRound, X } from 'lucide-react';
 import { jobsToCsv } from '@/core/jobs/csv';
+import { applicationFlow, applications, pickedJobs, type FlowPick } from '@/core/jobs/flow';
+import { groupJobs, type GroupPick } from '@/core/jobs/insights';
+import { rangePhrase, rangeStart, withinRange } from '@/core/jobs/range';
 import type { MatchReport } from '@/core/jobs/keywords';
 import { isApplied, isClosed, JOB_STATUSES, ROUNDS, STATUS_GROUPS, statusLabel, stepsReached } from '@/core/jobs/status';
 import { send } from '@/core/messages';
@@ -10,7 +13,11 @@ import type { Job, JobStatus, Resume, RichBlock, TailoredResume } from '@/core/t
 import { downloadBase64, downloadText } from '@/ui/download';
 import { Badge, Button, cx, EmptyState, Modal, Notice, PageHeader, SelectField, Spinner, TextArea, TextField } from '@/ui/kit';
 import { useCollection } from '@/ui/hooks';
-import { ApplicationFlowCard } from './ApplicationFlow';
+import { ApplicationFlowCard, useChartSettings } from './ApplicationFlow';
+import { TimingCard, WhatWorksCard } from './Insights';
+
+/** Applications picked in the charts to list: a part of the flow chart, or a group of those compared. */
+type Picked = { flow: FlowPick } | { group: GroupPick };
 
 type Filter = 'all' | 'active' | 'applied' | 'oa' | 'interviews' | 'offers' | 'closed';
 
@@ -73,7 +80,7 @@ function DateField({ label, at, required, onSave }: { label: string; at: number 
   return <TextField type="date" label={label} value={value} onChange={setValue} onFocus={() => (editing.current = true)} onBlur={save} />;
 }
 
-/** When it was applied to, and when it reached each step since. */
+/** When it was applied to, when it reached each step since, and when it ended. */
 function StepDates({ job }: { job: Job }) {
   if (!isApplied(job.status)) return null;
   return (
@@ -84,6 +91,14 @@ function StepDates({ job }: { job: Job }) {
         {stepsReached(job).map(({ stage, at }) => (
           <DateField key={stage} label={statusLabel(stage)} at={at} onSave={(day) => void send('job.update', { id: job.id, patch: { reached: { [stage]: day } } })} />
         ))}
+        {isClosed(job.status) && (
+          <DateField
+            key={`ended-${job.status}`}
+            label={statusLabel(job.status)}
+            at={job.endedAt ?? 0}
+            onSave={(endedAt) => void send('job.update', { id: job.id, patch: { endedAt } })}
+          />
+        )}
       </div>
       <p className="mt-1.5 text-xs leading-relaxed text-slate-500">Each starts as the day the status changed. Change it if it happened on another day.</p>
     </fieldset>
@@ -296,15 +311,56 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
   const jobRecords = useCollection('jobs');
   const resumeRecords = useCollection('resumes');
   const tailoredRecords = useCollection('tailored');
+  const referralRecords = useCollection('referrals');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Job | null>(null);
+  const [chart, setChart] = useChartSettings();
+  const [pick, setPick] = useState<Picked | null>(null);
+  const notice = useRef<HTMLDivElement>(null);
 
   const jobs = useMemo(() => (jobRecords ?? []).map((r) => r.data).sort((a, b) => (b.appliedAt ?? b.capturedAt) - (a.appliedAt ?? a.capturedAt)), [jobRecords]);
   const resumes = useMemo(() => (resumeRecords ?? []).map((r) => r.data), [resumeRecords]);
   const tailored = useMemo(() => (tailoredRecords ?? []).map((r) => r.data), [tailoredRecords]);
-  const visible = jobs.filter((j) => matches(filter, j)).filter((j) => {
+  const referrals = useMemo(() => (referralRecords ?? []).map((r) => r.data), [referralRecords]);
+  const context = useMemo(() => ({ referrals, resumes }), [referrals, resumes]);
+
+  // The charts cover the applications sent in the range picked; the list below has them all.
+  const sent = useMemo(() => withinRange(jobs, rangeStart(chart.range, chart.since)), [jobs, chart.range, chart.since]);
+  const when = rangePhrase(chart.range, chart.since);
+  const flows = useMemo(
+    () => ({
+      all: applicationFlow(sent, { noAnswerAfterDays: chart.noAnswerAfterDays }),
+      replied: applicationFlow(sent, { noAnswerAfterDays: chart.noAnswerAfterDays, hideUnanswered: true }),
+    }),
+    [sent, chart.noAnswerAfterDays],
+  );
+  const hiding = chart.hideUnanswered && flows.replied.hidden > 0;
+  // What's picked in the charts, as the numbers stand now: null once it's gone from them.
+  const picked = useMemo(() => {
+    if (!pick) return null;
+    if ('flow' in pick) return pickedJobs(hiding ? flows.replied : flows.all, pick.flow);
+    return groupJobs(sent, pick.group, context);
+  }, [pick, flows, hiding, sent, context]);
+  const pickedIds = useMemo(() => (picked ? new Set(picked.ids) : null), [picked]);
+  useEffect(() => {
+    if (pick && !picked) setPick(null);
+  }, [pick, picked]);
+
+  const choose = (next: Picked | null) => {
+    setPick(next);
+    if (next) setFilter('all');
+  };
+  // Bring the list into view when something is picked, if it's further down the page.
+  useEffect(() => {
+    const element = notice.current;
+    if (!pick || !element) return;
+    if (element.getBoundingClientRect().top <= window.innerHeight - 160) return;
+    element.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [pick]);
+
+  const visible = (pickedIds ? jobs.filter((j) => pickedIds.has(j.id)) : jobs.filter((j) => matches(filter, j))).filter((j) => {
     const q = query.trim().toLowerCase();
     return !q || `${j.title} ${j.company} ${j.location} ${j.notes}`.toLowerCase().includes(q);
   });
@@ -334,7 +390,29 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
         </EmptyState>
       ) : (
         <>
-          <ApplicationFlowCard jobs={jobs} />
+          <ApplicationFlowCard
+            all={flows.all}
+            replied={flows.replied}
+            hiding={hiding}
+            settings={chart}
+            onChange={setChart}
+            when={when}
+            pick={pick && 'flow' in pick ? pick.flow : null}
+            onPick={(flow) => choose(flow ? { flow } : null)}
+          />
+          {flows.all.total > 0 && (
+            <div className="mb-6 grid gap-6 xl:grid-cols-3">
+              <WhatWorksCard
+                className="xl:col-span-2"
+                jobs={sent}
+                context={context}
+                when={when}
+                pick={pick && 'group' in pick ? pick.group : null}
+                onPick={(group) => choose(group ? { group } : null)}
+              />
+              <TimingCard jobs={sent} when={when} />
+            </div>
+          )}
 
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="inline-flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1" role="tablist" aria-label="Filter by status">
@@ -345,11 +423,14 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
                     key={f.value}
                     type="button"
                     role="tab"
-                    aria-selected={filter === f.value}
-                    onClick={() => setFilter(f.value)}
+                    aria-selected={!picked && filter === f.value}
+                    onClick={() => {
+                      setFilter(f.value);
+                      setPick(null);
+                    }}
                     className={cx(
                       'rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors',
-                      filter === f.value ? 'bg-white text-brand-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:text-ink',
+                      !picked && filter === f.value ? 'bg-white text-brand-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-600 hover:text-ink',
                     )}
                   >
                     {f.label} <span className="ml-0.5 text-slate-400">{count}</span>
@@ -369,6 +450,27 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
             </div>
           </div>
 
+          <div role="status" className="sr-only">
+            {picked ? `Listing ${applications(picked.ids.length)}: ${picked.label}` : ''}
+          </div>
+          {picked && (
+            <div
+              ref={notice}
+              data-testid="picked"
+              className="mb-3 flex items-center justify-between gap-3 rounded-lg bg-brand-50 py-1.5 pl-3 pr-1.5 text-[13px] text-brand-900 ring-1 ring-inset ring-brand-100"
+            >
+              <p className="flex min-w-0 items-center gap-2">
+                <ListFilter size={15} className="shrink-0 text-brand-600" aria-hidden="true" />
+                <span className="truncate">
+                  <span className="font-medium">{picked.label}</span>
+                  <span className="text-brand-800/80"> · {applications(picked.ids.length)}</span>
+                </span>
+              </p>
+              <Button variant="ghost" size="sm" icon={<X size={14} />} onClick={() => setPick(null)}>
+                Show all
+              </Button>
+            </div>
+          )}
           {visible.length === 0 ? (
             <p className="text-sm text-slate-500">No applications match.</p>
           ) : (

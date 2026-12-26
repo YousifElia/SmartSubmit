@@ -70,6 +70,15 @@ describe('withStatus', () => {
     expect(withStatus(job('interview2', { interview2: 5 }), 'declined', 9).reached).toEqual({ interview2: 5, offer: 9 });
   });
 
+  it('notes when an application ended, and forgets it once it opens again', () => {
+    const rejected = withStatus(job('oa', { oa: 5 }), 'rejected', 9);
+    expect(rejected.endedAt).toBe(9);
+    expect(withStatus(rejected, 'withdrawn', 12).endedAt).toBe(12);
+    const reopened = withStatus(rejected, 'interviewing', 20);
+    expect(reopened).not.toHaveProperty('endedAt');
+    expect(withStatus(job('applied'), 'oa', 5)).not.toHaveProperty('endedAt');
+  });
+
   it('works from what a job tracked before the steps were kept implies', () => {
     expect(reachedOf(job('interviewing'))).toEqual({ interviewing: 0 });
     expect(reachedOf(job('accepted'))).toEqual({ offer: 0 });

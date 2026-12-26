@@ -119,7 +119,7 @@ export function defaultSettings(): Settings {
       key: (import.meta.env?.WXT_SUPABASE_KEY as string | undefined) ?? '',
     },
     panel: { side: 'right', hiddenHosts: [] },
-    applications: { noAnswerAfterDays: 28, hideUnanswered: false },
+    applications: { noAnswerAfterDays: 28, hideUnanswered: false, range: 'all', since: null },
     feeds: { intervalMinutes: 60, notify: false },
     account: { email: '', password: '' },
   };
@@ -127,10 +127,12 @@ export function defaultSettings(): Settings {
 
 /**
  * Fill in anything missing from a stored value using the defaults, so data
- * written by an older version keeps working after fields are added.
+ * written by an older version keeps working after fields are added. A field
+ * that is null by default may hold anything, so what's stored is kept.
  */
 export function withDefaults<T>(defaults: T, stored: unknown): T {
   if (stored === null || stored === undefined) return defaults;
+  if (defaults === null) return stored as T;
   if (Array.isArray(defaults)) return (Array.isArray(stored) ? stored : defaults) as T;
   if (typeof defaults !== 'object' || defaults === null) {
     return (typeof stored === typeof defaults ? stored : defaults) as T;
