@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, Download, ExternalLink, FileDown, ListFilter, Search, Sparkles, Trash2, UsersRound, X } from 'lucide-react';
+import { BriefcaseBusiness, Download, ExternalLink, FileDown, ListFilter, Mail, Search, Sparkles, Trash2, UsersRound, X } from 'lucide-react';
 import { jobsToCsv } from '@/core/jobs/csv';
 import { applicationFlow, applications, pickedJobs, type FlowPick } from '@/core/jobs/flow';
 import { groupJobs, type GroupPick } from '@/core/jobs/insights';
@@ -11,6 +11,7 @@ import { SITE_NAMES, type SiteId } from '@/core/sites';
 import * as db from '@/core/storage/db';
 import type { Job, JobStatus, Resume, RichBlock, TailoredResume } from '@/core/types';
 import { downloadBase64, downloadText } from '@/ui/download';
+import { EmailDialog } from '@/ui/email/EmailDialog';
 import { Badge, Button, cx, EmptyState, Modal, Notice, PageHeader, SelectField, Spinner, TextArea, TextField } from '@/ui/kit';
 import { useCollection, useSettings } from '@/ui/hooks';
 import { ApplicationFlowCard, useChartSettings } from './ApplicationFlow';
@@ -324,6 +325,7 @@ export function JobsPage({ jobId = '', navigate }: { jobId?: string; navigate: (
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(jobId || null);
   const [confirmDelete, setConfirmDelete] = useState<Job | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [chart, setChart] = useChartSettings();
   const [pick, setPick] = useState<Picked | null>(null);
   const notice = useRef<HTMLDivElement>(null);
@@ -386,15 +388,21 @@ export function JobsPage({ jobId = '', navigate }: { jobId?: string; navigate: (
         title="Applications"
         description="Every job you autofill is logged here, and marked as applied when you press the form’s submit button. Change the status as things move along."
         actions={
-          <Button
-            icon={<Download size={15} />}
-            disabled={jobs.length === 0}
-            onClick={() => downloadText(jobsToCsv(jobs, resumes, tailored), 'text/csv;charset=utf-8', `smartsubmit-applications-${new Date().toISOString().slice(0, 10)}.csv`)}
-          >
-            Export CSV
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button icon={<Mail size={15} />} disabled={jobs.length === 0} onClick={() => setEmailOpen(true)}>
+              Update from an email
+            </Button>
+            <Button
+              icon={<Download size={15} />}
+              disabled={jobs.length === 0}
+              onClick={() => downloadText(jobsToCsv(jobs, resumes, tailored), 'text/csv;charset=utf-8', `smartsubmit-applications-${new Date().toISOString().slice(0, 10)}.csv`)}
+            >
+              Export CSV
+            </Button>
+          </div>
         }
       />
+      <EmailDialog open={emailOpen} onClose={() => setEmailOpen(false)} jobs={jobs} onOpenJob={(job) => navigate(`/jobs/${job.id}`)} />
 
       {jobs.length === 0 ? (
         <EmptyState icon={<BriefcaseBusiness size={18} />} title="No applications yet">

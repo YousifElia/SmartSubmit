@@ -10,6 +10,8 @@ Everything you enter is stored in your browser's extension storage on your compu
 
 On an application page, SmartSubmit notices when you press the form's submit button, to mark the job as applied, and reads the answers you type into questions it didn't know, to offer to remember them. It doesn't record anything else you do there, or anywhere else.
 
+SmartSubmit reads an email only when you ask it to, to update an application from it. You ask by choosing **Update from this email** in its toolbar menu while an email is open on a mail site, or by pasting an email into the Applications page. It then reads that one email on your computer: the open message (or the text you selected), not the rest of your inbox or the earlier emails it quotes. It works out which application the email is about and what it says, such as a rejection or an interview invitation, and suggests a change. Nothing changes until you confirm it. Nothing of the email is kept or sent anywhere: only the change you confirm, the status and its date, is saved, like any change you make yourself. SmartSubmit never reads your email by itself, and has no access to your mail account.
+
 Your profile can hold answers to the voluntary self-identification questions many applications ask, such as gender, race or ethnicity, veteran status and disability status. They are optional. SmartSubmit enters them only into those questions on an application form, and you can stop it from filling them under **Fill voluntary demographic questions** in Settings.
 
 You can export everything as a backup file, and delete all of it, from SmartSubmit's Settings page. Uninstalling the extension deletes it too. If you use sync, deleting your sync account (on the Sync page) deletes everything on the sync server.
@@ -31,13 +33,13 @@ You can export everything as a backup file, and delete all of it, from SmartSubm
 
 ## What it never does
 
-SmartSubmit doesn't sell or share your data, show ads, track the sites you visit, or send anything to its developers. It doesn't run on sites other than the supported application systems unless you click its toolbar button on a page.
+SmartSubmit doesn't sell or share your data, show ads, track the sites you visit, or send anything to its developers. It doesn't run on sites other than the supported application systems unless you click its toolbar button on a page, and it doesn't read your email unless you ask it to read one.
 
 ## Permissions
 
 - **Storage, unlimited storage:** to keep your data, including resume files, on your computer.
 - **Access to the supported application systems** (Greenhouse, Lever, Ashby, Workday, iCIMS, SmartRecruiters, Workable): to show the panel and fill their forms.
-- **Active tab, scripting:** to fill a form on any other site, only when you click the toolbar button there.
+- **Active tab, scripting:** to fill a form on any other site, or to read the email open on a mail site, only when you click the toolbar button there (and, for an email, choose **Update from this email**).
 - **localhost:** to reach a model running on your own computer.
 - **Alarms:** to sync every 15 minutes, if sync is on, to check the job lists you follow, and to look for reminders every 30 minutes, if they're on.
 - **Optional notifications:** requested only if you turn on notifications for new jobs on your lists, or reminders about your applications; turning them off in SmartSubmit stops them.

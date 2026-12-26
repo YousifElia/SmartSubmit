@@ -28,7 +28,20 @@ export default defineConfig({
     excludeSources: ['tests/**', 'store/**', 'test-results/**', 'playwright-report/**'],
   },
   vite: () => ({
-    plugins: [tailwindcss()],
+    plugins: [
+      tailwindcss(),
+      {
+        // React gets a file of its own in the pages' shared code (chunks/react-*.js),
+        // so the bundled library's code, which add-on linters comment on, sits under
+        // its own name rather than whichever of SmartSubmit's modules shares its file.
+        // Only for builds that split code: content scripts are single files.
+        name: 'smartsubmit:react-chunk',
+        outputOptions(options) {
+          if (options.format !== 'es' || options.inlineDynamicImports) return null;
+          return { ...options, manualChunks: (id: string) => (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id) ? 'react' : undefined) };
+        },
+      },
+    ],
   }),
   manifest: ({ browser, mode }) => ({
     name: 'SmartSubmit',
@@ -52,7 +65,8 @@ export default defineConfig({
       // End-to-end test builds only (`--mode e2e`): the tests cannot click the
       // toolbar button, which is what normally grants access to an unknown
       // site, so the test build may reach the reserved `.example` domain.
-      ...(mode === 'e2e' ? ['*://*.example/*'] : []),
+      // And the webmail address its stand-in mail page is served at.
+      ...(mode === 'e2e' ? ['*://*.example/*', 'https://mail.google.com/*'] : []),
     ],
     // Requested at runtime only, and only for the single origin involved, when
     // you point the local-model setting at a machine other than localhost.

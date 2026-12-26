@@ -28,6 +28,8 @@ export default defineConfig({
         icimsLoose: resolve(here, 'icims-form-loose.html'),
         smartrecruiters: resolve(here, 'smartrecruiters.html'),
         workable: resolve(here, 'workable.html'),
+        gmail: resolve(here, 'gmail.html'),
+        webmail: resolve(here, 'webmail.html'),
       },
     },
   },
