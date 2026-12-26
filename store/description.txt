@@ -1,0 +1,33 @@
+SmartSubmit fills in job applications for you, tailors your resume to each posting without inventing anything, and shows you where every application went.
+
+Your data stays in your browser. There's no account to create, no SmartSubmit server and no tracking. SmartSubmit never submits an application for you: you check the form and press submit yourself.
+
+FILL IN APPLICATIONS
+• Set up once from your resume: contact details, every job and school, skills and languages, then work authorization and common answers like salary and start date.
+• On Greenhouse, Lever, Ashby, Workday, iCIMS, SmartRecruiters and Workable, a small panel appears on the application. Press Autofill and it fills what it knows, attaches your resume, and colour-codes every field: filled, worth checking, or needs your answer.
+• On any other careers site, click the toolbar button to fill in the form on that page.
+• Answer a question it didn't know once, and it offers to remember your answer for next time.
+• It never fills a CAPTCHA or a hidden spam-trap field, and never ticks an agreement or consent box.
+
+TAILOR YOUR RESUME
+• See the posting's keywords, and which ones your resume already shows, before anything runs.
+• Tailor with a model on your own computer (Ollama, LM Studio or another OpenAI-compatible server), or with Claude by copy and paste: SmartSubmit prepares the prompt and you paste the reply back.
+• A check takes out anything a model invented: employers, titles, skills or numbers your resume doesn't have. What the job asks for that your resume doesn't show is listed for you, never written in.
+• Review every change, then attach the PDF to the application in one click.
+
+TRACK EVERY APPLICATION
+• Every job you autofill is logged, and marked as applied when you press the form's submit button.
+• Move each one along: OA, recruiter screen, interview rounds, offer, then accepted or declined (or rejected, no answer or withdrawn). The date of each step is kept.
+• A chart shows where your applications went, and where they stopped.
+• See what works: with a referral or without, by resume, by job site and by match score, and how long replies typically take.
+• Reminders, if you want them: to follow up when an application has had no reply for a week, and the day before an interview.
+
+FIND JOBS AND REFERRALS
+• Follow the job lists people keep on GitHub, like internship and new-grad lists, and see what's new. They're checked every hour, or as often as you choose.
+• Import the copy of your LinkedIn connections that LinkedIn gives you, and see who you know at each company, the best placed to refer you first. SmartSubmit never visits LinkedIn for you.
+• Keep track of who you asked and who agreed. When an application asks who referred you, SmartSubmit fills in the person who agreed to.
+
+PRIVATE BY DESIGN
+• Everything is stored in your browser. Export a backup, or delete everything, at any time.
+• Optional sync between your browsers is end-to-end encrypted, through a Supabase project you create and control. SmartSubmit's developer never receives your data.
+• Open source, under the MIT license: https://github.com/YousifElia/SmartSubmit
