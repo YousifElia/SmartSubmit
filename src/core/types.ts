@@ -355,6 +355,8 @@ export interface Job {
    * Missing on jobs tracked before 0.4.0, where the status stands in for it.
    */
   reached?: Partial<Record<JobStage, number>>;
+  /** When it ended (rejected, accepted, …), 0 where not known. Missing while it's open, and on jobs that ended before 0.5.0. */
+  endedAt?: number;
   /** Which resume was attached: a Resume id or a TailoredResume id. */
   resumeRef: { kind: 'resume' | 'tailored'; id: string } | null;
   notes: string;
@@ -363,6 +365,9 @@ export interface Job {
 }
 
 // ───────────────────────────── Settings ─────────────────────────────
+
+/** A span of time back from today: all of it, the last 30 days or 3, 6 or 12 months, since the last August 1st, or since a given day. */
+export type TimeRange = 'all' | '30d' | '3m' | '6m' | '12m' | 'season' | 'since';
 
 export type AiProvider = 'none' | 'ollama' | 'openai-compat';
 
@@ -409,6 +414,10 @@ export interface Settings {
     noAnswerAfterDays: number;
     /** Leave out applications that haven't heard back, so the steps after get the room. */
     hideUnanswered: boolean;
+    /** Which applications the chart and the comparisons cover, by when they were sent. */
+    range: TimeRange;
+    /** For the range "since": the day it starts. */
+    since: number | null;
   };
   /** Checking the job lists followed on GitHub (see `Feed`). */
   feeds: {

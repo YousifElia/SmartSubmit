@@ -1,6 +1,6 @@
 /** CSV export of the application tracker. */
 import type { Job, Resume, TailoredResume } from '../types';
-import { statusLabel, stepsReached } from './status';
+import { isClosed, statusLabel, stepsReached } from './status';
 
 /**
  * One CSV cell. Text from job sites is untrusted: a cell starting with "=",
@@ -33,7 +33,7 @@ export function jobsToCsv(jobs: Job[], resumes: Resume[], tailored: TailoredResu
     stepsReached(job)
       .map(({ stage, at }) => [statusLabel(stage), day(at)].filter(Boolean).join(' '))
       .join('; ');
-  const header = ['Company', 'Job title', 'Location', 'Status', 'Applied', 'Steps', 'Saved', 'Keyword match', 'Resume', 'Link', 'Notes'];
+  const header = ['Company', 'Job title', 'Location', 'Status', 'Applied', 'Steps', 'Ended', 'Saved', 'Keyword match', 'Resume', 'Link', 'Notes'];
   const rows = jobs.map((job) => [
     job.company,
     job.title,
@@ -41,6 +41,7 @@ export function jobsToCsv(jobs: Job[], resumes: Resume[], tailored: TailoredResu
     statusLabel(job.status),
     day(job.appliedAt),
     steps(job),
+    isClosed(job.status) ? day(job.endedAt ?? null) : '',
     day(job.capturedAt),
     job.score === null ? '' : `${job.score}%`,
     resumeName(job),

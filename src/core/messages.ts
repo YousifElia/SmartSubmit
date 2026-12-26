@@ -239,8 +239,12 @@ export type TailorStrength = 'light' | 'balanced' | 'strong';
 
 export type ResumeRef = NonNullable<Job['resumeRef']>;
 
-/** The parts of a tracked job the user can change. `reached` is merged into the job's: the day a step happened, or 0 for not known. */
-export type JobPatch = Partial<Pick<Job, 'status' | 'appliedAt' | 'notes' | 'title' | 'company' | 'location' | 'resumeRef' | 'reached'>>;
+/**
+ * The parts of a tracked job the user can change. `reached` is merged into
+ * the job's: the day a step happened, or 0 for not known. `endedAt` is the
+ * day it ended, for a job that has (0 for not known).
+ */
+export type JobPatch = Partial<Pick<Job, 'status' | 'appliedAt' | 'notes' | 'title' | 'company' | 'location' | 'resumeRef' | 'reached' | 'endedAt'>>;
 
 export type MessageType = keyof Protocol;
 type Req<K extends MessageType> = Protocol[K][0];

@@ -4,7 +4,7 @@ import type { JobCapture } from '@/core/jobs/extract';
 import { jobKeywords, matchResume, resumeText, type MatchReport } from '@/core/jobs/keywords';
 import { jobFileName, renderJobPdf } from '@/core/pdf/jobTemplate';
 import * as db from '@/core/storage/db';
-import { RANK, rankOf, STAGES, withStatus } from '@/core/jobs/status';
+import { isClosed, RANK, rankOf, STAGES, withStatus } from '@/core/jobs/status';
 import type { Job, JobStatus, Rec, RichBlock } from '@/core/types';
 import { bytesToBase64 } from '@/core/util/base64';
 import { deepEqual } from '@/core/util/equal';
@@ -128,11 +128,13 @@ export async function updateJob(id: string, patch: JobPatch): Promise<Job | null
   const job = await db.get('jobs', id);
   if (!job) return null;
   const now = Date.now();
-  const { status, reached, ...rest } = patch;
+  const { status, reached, endedAt, ...rest } = patch;
   // A new status also notes the step it reaches (see `withStatus`).
   let next: Job = status && status !== job.status ? { ...withStatus(job, status, now), ...rest } : { ...job, ...rest };
   // The days the user gave for steps go over the ones noted.
   if (reached) next = { ...next, reached: { ...next.reached, ...stepDates(reached) } };
+  // And the day it ended, for one that has.
+  if (typeof endedAt === 'number' && Number.isFinite(endedAt) && endedAt >= 0 && isClosed(next.status)) next = { ...next, endedAt };
   // Moving to "applied" or beyond stamps the date, unless the user set one.
   if (status && rankOf(status) >= RANK.applied && !next.appliedAt && patch.appliedAt === undefined) next.appliedAt = now;
   if (status && rankOf(status) < RANK.applied && patch.appliedAt === undefined) next.appliedAt = null;

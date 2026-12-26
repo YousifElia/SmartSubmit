@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applicationFlow, flowSummary, nodeTitle, percent, waitLength, type ApplicationFlow } from '@/core/jobs/flow';
+import { applicationFlow, flowSummary, nodeTitle, percent, pickedJobs, samePick, waitLength, type ApplicationFlow } from '@/core/jobs/flow';
 import type { Job, JobStatus } from '@/core/types';
 
 let n = 0;
@@ -216,5 +216,53 @@ describe('words for the chart', () => {
     expect(flowSummary(applicationFlow([job('interviewing')]))).toBe('1 application so far: 1 got an interview.');
     expect(flowSummary(applicationFlow([job('applied'), job('rejected')]))).toBe('2 applications so far, with no OA, interview or offer yet.');
     expect(flowSummary(applicationFlow([]))).toBe('No applications sent yet.');
+    expect(flowSummary(applicationFlow([]), 'in the last 30 days')).toBe('No applications sent in the last 30 days.');
+    expect(flowSummary(applicationFlow([job('oa', { oa: 1 })]), 'since Aug 1, 2026')).toBe('1 application since Aug 1, 2026: 1 got an OA.');
+  });
+});
+
+describe('picking part of the chart', () => {
+  const rejected = job('rejected', { oa: 1 });
+  const moved = job('interviewing', { oa: 1, interviewing: 2 });
+  const waiting = job('oa', { oa: 1 });
+  const plain = job('applied');
+  const flow = applicationFlow([rejected, moved, waiting, plain, job('saved')], { now: 100 * DAY });
+
+  it('keeps which applications reached each step and went each way', () => {
+    expect(node(flow, 'applied')!.ids).toEqual([rejected.id, moved.id, waiting.id, plain.id]);
+    expect(node(flow, 'oa')!.ids).toEqual([rejected.id, moved.id, waiting.id]);
+    expect(flow.links.find((l) => l.source === 'oa' && l.target === 'rejected:oa')!.ids).toEqual([rejected.id]);
+    expect(flow.links.find((l) => l.source === 'applied' && l.target === 'ghosted:applied')!.ids).toEqual([plain.id]);
+    // Every link has as many as its value, and every node too.
+    for (const item of [...flow.nodes, ...flow.links]) expect(item.ids).toHaveLength(item.value);
+  });
+
+  it('lists the applications at a step or an ending, with a heading for them', () => {
+    expect(pickedJobs(flow, { node: 'oa' })).toEqual({ label: 'Reached the OA', ids: [rejected.id, moved.id, waiting.id] });
+    expect(pickedJobs(flow, { node: 'rejected:oa' })).toEqual({ label: 'Rejected after the OA', ids: [rejected.id] });
+    expect(pickedJobs(flow, { node: 'applied' })!.label).toBe('All applications');
+    expect(pickedJobs(applicationFlow([rejected, plain], { hideUnanswered: true }), { node: 'applied' })!.label).toBe('Heard back');
+  });
+
+  it('lists those that went from one step to the next, and those still waiting at one', () => {
+    expect(pickedJobs(flow, { link: 'oa>interviewing' })).toEqual({ label: 'From the OA to the 1st interview', ids: [moved.id] });
+    expect(pickedJobs(flow, { link: 'applied>ghosted:applied' })).toEqual({ label: 'No answer after applying', ids: [plain.id] });
+    expect(pickedJobs(flow, { waiting: 'oa' })).toEqual({ label: 'Waiting to hear back after the OA', ids: [waiting.id] });
+    expect(pickedJobs(flow, { waiting: 'interviewing' })!.ids).toEqual([moved.id]);
+  });
+
+  it('finds nothing once what was picked is gone', () => {
+    expect(pickedJobs(flow, { node: 'offer' })).toBeNull();
+    expect(pickedJobs(flow, { link: 'oa>offer' })).toBeNull();
+    expect(pickedJobs(flow, { waiting: 'offer' })).toBeNull();
+    expect(pickedJobs(flow, { waiting: 'rejected:oa' })).toBeNull();
+    // A step everyone moved on from has no one waiting.
+    expect(pickedJobs(flow, { waiting: 'applied' })).toBeNull();
+  });
+
+  it('tells picks apart', () => {
+    expect(samePick({ node: 'oa' }, { node: 'oa' })).toBe(true);
+    expect(samePick({ node: 'oa' }, { waiting: 'oa' })).toBe(false);
+    expect(samePick(null, { node: 'oa' })).toBe(false);
   });
 });

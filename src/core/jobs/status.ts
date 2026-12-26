@@ -97,7 +97,7 @@ export function reachedOf(job: Pick<Job, 'status' | 'reached'>): Partial<Record<
 /**
  * The job with a new status, and the steps it reached kept up to date. Going
  * back to an earlier step is taken as a correction: the later ones are
- * dropped. An ending keeps the steps that led to it.
+ * dropped. An ending keeps the steps that led to it, and notes when it ended.
  */
 export function withStatus(job: Job, status: JobStatus, now = Date.now()): Job {
   let reached = reachedOf(job);
@@ -106,7 +106,8 @@ export function withStatus(job: Job, status: JobStatus, now = Date.now()): Job {
     reached = Object.fromEntries(Object.entries(reached).filter(([stage]) => rankOf(stage as JobStage) <= rankOf(status)));
     reached[status] ??= now;
   } else if (status === 'accepted' || status === 'declined') reached.offer ??= now;
-  return { ...job, status, reached };
+  const { endedAt: _ended, ...open } = job;
+  return isClosed(status) ? { ...open, status, reached, endedAt: now } : { ...open, status, reached };
 }
 
 /**
