@@ -73,6 +73,7 @@ const DAY = 86_400_000;
 const STEP_LABELS: Record<FlowStep, string> = {
   applied: 'Applications',
   oa: 'OA',
+  screen: 'Recruiter screen',
   interviewing: '1st interview',
   interview2: '2nd interview',
   interview3: '3rd interview',
@@ -89,7 +90,8 @@ const END_LABELS: Record<FlowEnd, string> = {
   withdrawn: 'Withdrawn',
 };
 
-const STEP_COLUMN: Record<FlowStep, number> = { applied: 0, oa: 1, interviewing: 2, interview2: 3, interview3: 4, interview4: 5, offer: 6 };
+// One with both an OA and a recruiter screen is drawn going through the OA first, whichever came first.
+const STEP_COLUMN: Record<FlowStep, number> = { applied: 0, oa: 1, screen: 2, interviewing: 3, interview2: 4, interview3: 5, interview4: 6, offer: 7 };
 
 /** Within a column, these sit below the step, in this order: still open first, then the endings. */
 const END_ORDER: FlowEnd[] = ['accepted', 'declined', 'waiting', 'rejected', 'ghosted', 'withdrawn'];
@@ -169,6 +171,14 @@ export function applicationFlow(jobs: Job[], options: FlowOptions = {}): Applica
     } else last.waiting++;
   }
 
+  // An ending sits beside the next step anyone reached after the one it came after, or in a column of its own.
+  const stepColumns = [...nodes.values()].filter((n) => n.kind === 'step').map((n) => n.column);
+  for (const node of nodes.values()) {
+    if (node.kind !== 'outcome' || node.key === 'accepted' || node.key === 'declined') continue;
+    const after = STEP_COLUMN[node.after!];
+    const later = stepColumns.filter((c) => c > after);
+    node.column = later.length ? Math.min(...later) : after + 1;
+  }
   // Columns no step or ending landed in are left out.
   const used = [...new Set([...nodes.values()].map((n) => n.column))].sort((a, b) => a - b);
   const ordered = [...nodes.values()]
@@ -186,6 +196,7 @@ export function applicationFlow(jobs: Job[], options: FlowOptions = {}): Applica
 export const STEP_PHRASE: Record<FlowStep, string> = {
   applied: 'applying',
   oa: 'the OA',
+  screen: 'the recruiter screen',
   interviewing: 'the 1st interview',
   interview2: 'the 2nd interview',
   interview3: 'the 3rd interview',
@@ -231,6 +242,7 @@ export function flowSummary(flow: ApplicationFlow, when = 'so far'): string {
   const reached = (key: FlowStep) => flow.nodes.find((n) => n.id === key)?.value ?? 0;
   const parts = [
     [reached('oa'), 'an OA'],
+    [reached('screen'), 'a recruiter screen'],
     [reached('interviewing'), 'an interview'],
     [reached('offer'), 'an offer'],
   ]

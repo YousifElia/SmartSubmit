@@ -1,6 +1,7 @@
 /**
  * Where an application stands, and the steps it went through: applied, an
- * online assessment, up to four interviews, an offer, and how it ended.
+ * online assessment and a recruiter screen, up to four interviews, an offer,
+ * and how it ended.
  */
 import type { Job, JobStage, JobStatus } from '../types';
 
@@ -15,6 +16,7 @@ export const JOB_STATUSES: StatusInfo[] = [
   { value: 'started', label: 'Started' },
   { value: 'applied', label: 'Applied' },
   { value: 'oa', label: 'OA' },
+  { value: 'screen', label: 'Recruiter screen' },
   { value: 'interviewing', label: '1st interview' },
   { value: 'interview2', label: '2nd interview' },
   { value: 'interview3', label: '3rd interview' },
@@ -35,7 +37,7 @@ export function statusLabel(status: JobStatus): string {
 }
 
 /** The steps after applying, in order. */
-export const STAGES: JobStage[] = ['oa', 'interviewing', 'interview2', 'interview3', 'interview4', 'offer'];
+export const STAGES: JobStage[] = ['oa', 'screen', 'interviewing', 'interview2', 'interview3', 'interview4', 'offer'];
 
 /** The interviews, first to fourth. */
 export const ROUNDS: JobStage[] = ['interviewing', 'interview2', 'interview3', 'interview4'];
@@ -45,12 +47,17 @@ export type Outcome = 'accepted' | 'declined' | 'rejected' | 'ghosted' | 'withdr
 
 const CLOSED: ReadonlySet<JobStatus> = new Set<JobStatus>(['accepted', 'declined', 'rejected', 'ghosted', 'withdrawn']);
 
-/** How far along an application is. Every way of ending it ranks last. */
+/**
+ * How far along an application is. Every way of ending it ranks last. An OA
+ * and a recruiter screen rank the same: either can come first, and going from
+ * one to the other keeps both.
+ */
 export const RANK: Record<JobStatus, number> = {
   saved: 0,
   started: 1,
   applied: 2,
   oa: 3,
+  screen: 3,
   interviewing: 4,
   interview2: 5,
   interview3: 6,
@@ -142,6 +149,7 @@ export function journey(job: Pick<Job, 'status' | 'reached'>): Journey | null {
   const reached = new Set(stepsReached(job).map((s) => s.stage));
   const steps: Journey['steps'] = ['applied'];
   if (reached.has('oa')) steps.push('oa');
+  if (reached.has('screen')) steps.push('screen');
   const rounds = ROUNDS.reduce((n, round, i) => (reached.has(round) ? i + 1 : n), 0);
   steps.push(...ROUNDS.slice(0, rounds));
   if (reached.has('offer')) steps.push('offer');

@@ -14,6 +14,7 @@ import { layoutSankey, type PlacedLink, type PlacedNode } from './sankey';
 export const STEP_COLORS: Record<FlowStep, string> = {
   applied: '#b6a6ff',
   oa: '#9277fd',
+  screen: '#8264fa',
   interviewing: '#7352f7',
   interview2: '#4f2bcc',
   interview3: '#4f2bcc',

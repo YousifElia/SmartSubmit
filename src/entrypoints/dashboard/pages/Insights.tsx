@@ -165,7 +165,7 @@ export function TimingCard({ jobs, when, className }: { jobs: Job[]; when: strin
         <Duration label="Applying to offer" span={t.applyToOffer} />
       </ul>
       <p className="mt-4 text-xs leading-relaxed text-slate-500">
-        A first reply is an OA, an interview or a rejection. Days are noted as you change a status; correct them in an application’s details.
+        A first reply is an OA, a recruiter screen, an interview or a rejection. Days are noted as you change a status; correct them in an application’s details.
       </p>
     </Card>
   );

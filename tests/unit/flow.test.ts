@@ -221,6 +221,40 @@ describe('words for the chart', () => {
   });
 });
 
+describe('a recruiter screen', () => {
+  const flow = applicationFlow(
+    [
+      job('screen', { screen: 1 }),
+      job('rejected', { oa: 1, screen: 2 }),
+      job('interviewing', { screen: 1, interviewing: 2 }),
+      job('rejected', { oa: 1 }),
+      job('rejected'),
+    ],
+    { now: 100 * DAY },
+  );
+
+  it('is a step of its own, after the OA', () => {
+    expect(node(flow, 'screen')).toMatchObject({ label: 'Recruiter screen', value: 3, waiting: 1, column: 2 });
+    expect(value(flow, 'applied', 'screen')).toBe(2);
+    expect(value(flow, 'oa', 'screen')).toBe(1);
+    expect(value(flow, 'screen', 'interviewing')).toBe(1);
+    expect(nodeTitle(node(flow, 'rejected:screen')!)).toBe('Rejected after the recruiter screen');
+    expect(flowSummary(flow)).toBe('5 applications so far: 2 got an OA, 3 a recruiter screen and 1 an interview.');
+  });
+
+  it('puts the endings after the OA beside it, and the ones after it beside the 1st interview', () => {
+    expect(node(flow, 'rejected:applied')!.column).toBe(1);
+    expect(node(flow, 'rejected:oa')!.column).toBe(2);
+    expect(node(flow, 'rejected:screen')!.column).toBe(3);
+    expect(node(flow, 'interviewing')!.column).toBe(3);
+  });
+
+  it('leaves no column empty when no one had one', () => {
+    const plain = applicationFlow([job('rejected', { oa: 1 }), job('interviewing', { oa: 1, interviewing: 2 })]);
+    expect(node(plain, 'rejected:oa')!.column).toBe(node(plain, 'interviewing')!.column);
+  });
+});
+
 describe('picking part of the chart', () => {
   const rejected = job('rejected', { oa: 1 });
   const moved = job('interviewing', { oa: 1, interviewing: 2 });

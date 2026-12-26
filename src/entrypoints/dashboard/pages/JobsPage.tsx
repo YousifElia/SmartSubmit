@@ -12,7 +12,7 @@ import * as db from '@/core/storage/db';
 import type { Job, JobStatus, Resume, RichBlock, TailoredResume } from '@/core/types';
 import { downloadBase64, downloadText } from '@/ui/download';
 import { Badge, Button, cx, EmptyState, Modal, Notice, PageHeader, SelectField, Spinner, TextArea, TextField } from '@/ui/kit';
-import { useCollection } from '@/ui/hooks';
+import { useCollection, useSettings } from '@/ui/hooks';
 import { ApplicationFlowCard, useChartSettings } from './ApplicationFlow';
 import { TimingCard, WhatWorksCard } from './Insights';
 
@@ -26,7 +26,7 @@ const FILTERS: { value: Filter; label: string; test: (status: JobStatus) => bool
   { value: 'active', label: 'In progress', test: (s) => !isClosed(s) },
   { value: 'applied', label: 'Applied', test: (s) => s === 'applied' },
   { value: 'oa', label: 'OA', test: (s) => s === 'oa' },
-  { value: 'interviews', label: 'Interviews', test: (s) => (ROUNDS as JobStatus[]).includes(s) },
+  { value: 'interviews', label: 'Interviews', test: (s) => s === 'screen' || (ROUNDS as JobStatus[]).includes(s) },
   { value: 'offers', label: 'Offers', test: (s) => s === 'offer' || s === 'accepted' || s === 'declined' },
   { value: 'closed', label: 'Closed', test: (s) => s === 'rejected' || s === 'ghosted' || s === 'withdrawn' },
 ];
@@ -82,7 +82,13 @@ function DateField({ label, at, required, onSave }: { label: string; at: number 
 
 /** When it was applied to, when it reached each step since, and when it ended. */
 function StepDates({ job }: { job: Job }) {
+  const [settings] = useSettings();
   if (!isApplied(job.status)) return null;
+  const ahead = isClosed(job.status)
+    ? ''
+    : settings?.reminders.upcoming
+      ? ' Put one that’s booked on its day ahead and you’ll be reminded the day before.'
+      : ' Put one that’s booked on its day ahead; Reminders in Settings can tell you the day before.';
   return (
     <fieldset>
       <legend className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-slate-500">Dates</legend>
@@ -100,7 +106,9 @@ function StepDates({ job }: { job: Job }) {
           />
         )}
       </div>
-      <p className="mt-1.5 text-xs leading-relaxed text-slate-500">Each starts as the day the status changed. Change it if it happened on another day.</p>
+      <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+        Each starts as the day the status changed. Change it if it happened on another day.{ahead}
+      </p>
     </fieldset>
   );
 }
@@ -307,14 +315,14 @@ function JobDetails({ job, resumes, tailored, onClose, navigate }: { job: Job; r
   );
 }
 
-export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
+export function JobsPage({ jobId = '', navigate }: { jobId?: string; navigate: (route: string) => void }) {
   const jobRecords = useCollection('jobs');
   const resumeRecords = useCollection('resumes');
   const tailoredRecords = useCollection('tailored');
   const referralRecords = useCollection('referrals');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(jobId || null);
   const [confirmDelete, setConfirmDelete] = useState<Job | null>(null);
   const [chart, setChart] = useChartSettings();
   const [pick, setPick] = useState<Picked | null>(null);
@@ -364,6 +372,10 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
     const q = query.trim().toLowerCase();
     return !q || `${j.title} ${j.company} ${j.location} ${j.notes}`.toLowerCase().includes(q);
   });
+  // A link to one application, as a reminder opens, shows its details.
+  useEffect(() => {
+    if (jobId) setOpenId(jobId);
+  }, [jobId]);
   const open = jobs.find((j) => j.id === openId) ?? null;
 
   if (!jobRecords) return <Spinner className="h-6 w-6 text-slate-400" />;
@@ -518,7 +530,18 @@ export function JobsPage({ navigate }: { navigate: (route: string) => void }) {
         </>
       )}
 
-      {open && <JobDetails job={open} resumes={resumes} tailored={tailored} onClose={() => setOpenId(null)} navigate={navigate} />}
+      {open && (
+        <JobDetails
+          job={open}
+          resumes={resumes}
+          tailored={tailored}
+          onClose={() => {
+            setOpenId(null);
+            if (jobId) navigate('/jobs');
+          }}
+          navigate={navigate}
+        />
+      )}
 
       <Modal
         open={confirmDelete !== null}

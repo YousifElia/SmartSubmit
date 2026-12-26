@@ -28,7 +28,16 @@ export default defineConfig({
     short_name: 'SmartSubmit',
     description:
       'Autofill job applications, remember your answers, and tailor your resume with Claude or a local model.',
-    permissions: ['storage', 'unlimitedStorage', 'activeTab', 'scripting', 'alarms', 'clipboardWrite'],
+    permissions: [
+      'storage',
+      'unlimitedStorage',
+      'activeTab',
+      'scripting',
+      'alarms',
+      'clipboardWrite',
+      // Test builds only: the tests can't answer the browser's question.
+      ...(mode === 'e2e' ? ['notifications'] : []),
+    ],
     host_permissions: [
       ...ATS_HOST_PATTERNS,
       'http://localhost/*',
@@ -41,8 +50,9 @@ export default defineConfig({
     // Requested at runtime only, and only for the single origin involved, when
     // you point the local-model setting at a machine other than localhost.
     optional_host_permissions: ['*://*/*'],
-    // Asked for only when you turn on notifications for new jobs on your lists.
-    optional_permissions: ['notifications'],
+    // Asked for only when you turn on notifications for new jobs on your
+    // lists, or reminders about your applications.
+    ...(mode === 'e2e' ? {} : { optional_permissions: ['notifications'] }),
     action: { default_title: 'SmartSubmit' },
     ...(browser === 'firefox'
       ? {

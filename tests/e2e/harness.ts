@@ -217,6 +217,13 @@ export class App {
     const settings: Settings = { ...(stored ?? defaultSettings()), onboarded: true };
     mutations.push({ op: 'settings', value: data.settings ? data.settings(settings) : settings });
     await this.request('db.mutate', { mutations });
+    // The setup screen read the settings before they were seeded. Until it
+    // hears of the change, a new route would send it back to setup, so it
+    // starts afresh instead.
+    if ((await this.dashboard.evaluate(() => window.location.hash)).startsWith('#/welcome')) {
+      await this.dashboard.evaluate(() => (window.location.hash = '#/'));
+      await this.dashboard.reload({ waitUntil: 'domcontentloaded' });
+    }
   }
 
   async open(url: string): Promise<Page> {

@@ -7,6 +7,7 @@ import { feedHandlers, startFeeds } from '@/background/feeds';
 import { fileHandlers } from '@/background/files';
 import { jobHandlers } from '@/background/jobs';
 import { pageHandlers } from '@/background/page';
+import { reminderHandlers, startReminders } from '@/background/reminders';
 import { startSyncSchedule, syncHandlers } from '@/background/sync';
 import { openDashboard } from '@/background/tabs';
 import * as db from '@/core/storage/db';
@@ -34,10 +35,12 @@ export default defineBackground({
       ...aiHandlers,
       ...syncHandlers,
       ...feedHandlers,
+      ...reminderHandlers,
     };
     serve(handlers);
     startSyncSchedule();
     startFeeds();
+    startReminders();
     // Job site sign-in details saved by 0.2.0 move into the synced account record.
     void db.moveJobSiteAccount().catch(() => undefined);
   },
