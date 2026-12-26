@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Inbox (3) - avery.testerson@example.com - Mail</title>
+    <!--
+      A plain stand-in for a webmail conversation, served at the mail site's
+      address inside the test browser only. It has the elements SmartSubmit
+      reads (the subject, each message's sender, date and text) and none of the
+      site's own look. The people and companies are made up.
+    -->
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 0; color: #222; background: #f4f6f8; }
+      .list { width: 240px; float: left; padding: 16px; }
+      main { margin-left: 272px; padding: 16px 24px; background: #fff; min-height: 100vh; }
+      .adn { border-top: 1px solid #e3e6ea; padding: 12px 0; }
+      .meta { display: flex; justify-content: space-between; color: #555; font-size: 13px; }
+      .collapsed .a3s { display: none; }
+      .preheader { display: none; }
+    </style>
+  </head>
+  <body>
+    <nav class="list" role="navigation">
+      <p>Inbox</p>
+      <p>Your application to Lakeshore Data</p>
+      <p>Weekly digest</p>
+    </nav>
+    <main role="main">
+      <h2 class="hP">Next steps: Software Developer at Acme Robotics</h2>
+
+      <!-- An earlier message in the conversation, folded. -->
+      <div class="adn collapsed">
+        <div class="meta">
+          <span class="gD" email="recruiting@acmerobotics.example" name="Acme Robotics Recruiting">Acme Robotics Recruiting</span>
+          <span class="g3" title="Mon, Dec 14, 2026, 9:05 AM">Dec 14</span>
+        </div>
+        <div class="a3s">Thanks for applying to Acme Robotics! We have received your application.</div>
+      </div>
+
+      <!-- The latest message, open. -->
+      <div class="adn">
+        <div class="meta">
+          <span class="gD" email="jordan.lee@acmerobotics.example" name="Jordan Lee">Jordan Lee</span>
+          <span class="g3" title="Tue, Dec 22, 2026, 3:14 PM">Dec 22, 2026, 3:14 PM (4 days ago)</span>
+        </div>
+        <div class="a3s aiL">
+          <span class="preheader">Unfortunately this hidden preview text says something else entirely.</span>
+          <div dir="ltr">
+            <div>Hi Avery,</div>
+            <div><br /></div>
+            <div>Thank you for speaking with me last week. The team would like to invite you to a technical interview for the
+              Software Developer role.</div>
+            <div><br /></div>
+            <div>Your interview is confirmed for Tuesday, January 5, 2027 at 2:00 PM ET, over video.</div>
+            <div><br /></div>
+            <div>Best,<br />Jordan</div>
+          </div>
+          <div class="gmail_quote">
+            <div dir="ltr" class="gmail_attr">On Mon, Dec 14, 2026 at 9:05 AM Acme Robotics Recruiting wrote:</div>
+            <blockquote>Unfortunately, we have decided not to move forward with other applicants for this posting.</blockquote>
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

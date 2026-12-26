@@ -42,7 +42,7 @@ Upload `smartsubmit-<version>-chrome-web-store.zip` from `.output/store/` (made 
 **Single purpose description:**
 
 ```text
-SmartSubmit helps people apply for jobs. It fills in job application forms from the profile, resumes and answers the user saved, tailors a resume to a job posting, and keeps track of the applications the user sends: their steps, reminders, referrals, and job lists to apply from. Every feature serves applying for jobs.
+SmartSubmit helps people apply for jobs. It fills in job application forms from the profile, resumes and answers the user saved, tailors a resume to a job posting, and keeps track of the applications the user sends: their steps (which it can update from an email the user chooses), reminders, referrals, and job lists to apply from. Every feature serves applying for jobs.
 ```
 
 **Permission justifications**, one box each:
@@ -62,13 +62,13 @@ Users keep uploaded resume files (PDF, Word, LaTeX), PDF copies of job postings 
 `activeTab`
 
 ```text
-Lets SmartSubmit fill in an application on a careers site that isn't one of the application systems it supports: only when the user clicks its toolbar button on that page, and only in that tab.
+Lets SmartSubmit fill in an application on a careers site that isn't one of the application systems it supports, or read the email open on a mail site when the user asks it to update an application from that email: only when the user clicks its toolbar button on that page, and only in that tab.
 ```
 
 `scripting`
 
 ```text
-Used with activeTab: when the user clicks the toolbar button on a careers site that isn't covered by the host permissions, SmartSubmit loads its form-filling script, which is part of the package, into that tab. No remote code is run.
+Used with activeTab: when the user clicks the toolbar button on a careers site that isn't covered by the host permissions, SmartSubmit loads its form-filling script, which is part of the package, into that tab. On a mail site, when the user chooses "Update from this email" in the toolbar menu, it runs a function from the package that returns the open message's subject, sender, date and text, so the menu can suggest a status change for the application it is about. Nothing of the email is stored or sent anywhere. No remote code is run.
 ```
 
 `alarms`
@@ -109,7 +109,7 @@ Optional *://*/*: requested at runtime, only for the one address the user enters
 | Health information | Yes | The optional disability self-identification answer |
 | Financial and payment information | No | Nothing of the kind (salary expectations aren't payment data) |
 | Authentication information | Yes | The saved Workday and iCIMS job-site password, and the sync sign-in |
-| Personal communications | No | It reads no email or messages. Referral requests are drafted for the user to send themselves |
+| Personal communications | Yes | Only when the user asks: it reads the one email open on a mail site, or pasted into the dashboard, on their computer, to update an application's status. Nothing of the email is stored or sent anywhere |
 | Location | No | Only the address the user types into their profile, counted above |
 | Web history | Yes | The addresses of the job postings in the tracker |
 | User activity | Yes | It notices the press of an application's submit button, to mark it applied, and reads answers typed into questions it didn't know, to offer to save them |
@@ -126,7 +126,7 @@ Tick all three certifications. All three are true:
 **Test instructions** (if the dashboard offers the field):
 
 ```text
-No account or sign-in is needed. After installing, a setup page opens: skip it, or paste any resume text. Open any job application on job-boards.greenhouse.io or jobs.lever.co, and the SmartSubmit panel appears at the right edge; press Autofill. SmartSubmit never submits a form. On other careers sites, click the toolbar button. The dashboard's Applications page lists the jobs it tracked. Sync and AI are optional and need the user's own Supabase project or local model; everything else works without them.
+No account or sign-in is needed. After installing, a setup page opens: skip it, or paste any resume text. Open any job application on job-boards.greenhouse.io or jobs.lever.co, and the SmartSubmit panel appears at the right edge; press Autofill. SmartSubmit never submits a form. On other careers sites, click the toolbar button. The dashboard's Applications page lists the jobs it tracked; its "Update from an email" button reads a pasted recruiter email (for example a rejection) and suggests the status change, which applies only when confirmed. The toolbar button offers the same for an email open in Gmail, Outlook or Yahoo Mail. Sync and AI are optional and need the user's own Supabase project or local model; everything else works without them.
 ```
 
 ## Distribution

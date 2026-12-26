@@ -9,6 +9,7 @@
 import { browser } from 'wxt/browser';
 import type { JobForPrompt } from './ai/prompts';
 import type { TailorJob, TailorOutcome } from './ai/tailor';
+import type { EmailMessage } from './jobs/email';
 import type { Referrer } from './autofill/values';
 import type { JobCapture } from './jobs/extract';
 import type { MatchReport } from './jobs/keywords';
@@ -100,6 +101,13 @@ export interface SyncStatus {
 
 export type AuthResult = { ok: true; needsConfirmation?: boolean } | { ok: false; error: string };
 
+/** The email open in a tab, read when the person asked from the toolbar popup. */
+export interface EmailFound {
+  message: EmailMessage;
+  /** The mail site's message view, or text the person selected. */
+  source: 'mail' | 'selection';
+}
+
 /** Every message the background understands: request payload → response. */
 export interface Protocol {
   'db.mutate': [{ mutations: Mutation[] }, void];
@@ -121,6 +129,11 @@ export interface Protocol {
   'page.status': [{ tabId: number }, PageStatus | null];
   /** Open the panel in a tab (injecting SmartSubmit first if needed) and optionally autofill. */
   'page.activate': [{ tabId: number; run: boolean }, PageStatus | null];
+  /**
+   * Read the email open in a tab (a webmail page the person clicked the toolbar
+   * button on), or the text selected there. Null when no email is open.
+   */
+  'email.read': [{ tabId: number }, EmailFound | null];
 
   /** The file to attach for a resume or a tailored version. */
   'resume.file': [{ kind: 'resume' | 'tailored'; id: string; company?: string }, FilePayload | null];
@@ -282,6 +295,7 @@ export async function send<K extends MessageType>(
  */
 const PAGE_ONLY: ReadonlySet<MessageType> = new Set<MessageType>([
   'db.mutate',
+  'email.read',
   'feeds.add',
   'feeds.check',
   'feeds.seen',

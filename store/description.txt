@@ -21,6 +21,7 @@ TRACK EVERY APPLICATION
 • A chart shows where your applications went, and where they stopped.
 • See what works: with a referral or without, by resume, by job site and by match score, and how long replies typically take.
 • Reminders, if you want them: to follow up when an application has had no reply for a week, and the day before an interview.
+• Update an application from an email: open a rejection or an interview invitation in Gmail, Outlook or Yahoo Mail and press Update from this email. SmartSubmit reads that one email on your computer, finds the application and suggests the change, with the interview's day. Nothing changes until you confirm, and it never reads your inbox by itself.
 
 FIND JOBS AND REFERRALS
 • Follow the job lists people keep on GitHub, like internship and new-grad lists, and see what's new. They're checked every hour, or as often as you choose.

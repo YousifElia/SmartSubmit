@@ -31,6 +31,9 @@ export const PAGES = {
   icimsLogin: 'https://careers-northwind.icims.com/jobs/1234/software-developer-co-op/login',
   smartrecruiters: 'https://jobs.smartrecruiters.com/oneclick-ui/company/AcmeGames/publication/0b9e3c1a-5f7d-4e2b-9c8a-1d2e3f4a5b6c?dcr_ci=AcmeGames',
   workable: 'https://apply.workable.com/northwind-freight/j/B4F2A19C7D/apply/',
+  // Webmail pages, for updates from an email.
+  gmail: 'https://mail.google.com/mail/u/0/#inbox/FMfcgzQXJWDsKmPqLrTbVwHnCsZgMbJx',
+  webmail: 'https://webmail.mapleleaf.example/?_task=mail&_uid=42',
 } as const;
 
 const FILE_FOR_HOST: Record<string, string> = {
@@ -39,6 +42,8 @@ const FILE_FOR_HOST: Record<string, string> = {
   'jobs.ashbyhq.com': 'ashby.html',
   'careers.mapleleaf.example': 'generic.html',
   'acme.wd3.myworkdayjobs.com': 'workday.html',
+  'mail.google.com': 'gmail.html',
+  'webmail.mapleleaf.example': 'webmail.html',
 };
 
 /** The replica page for a URL: on Lever, the posting and its application form are separate pages. */

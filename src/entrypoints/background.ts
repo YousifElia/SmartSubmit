@@ -3,6 +3,7 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { serve, type Handlers } from '@/core/messages';
 import { aiHandlers } from '@/background/ai';
 import { dataHandlers } from '@/background/data';
+import { emailHandlers } from '@/background/email';
 import { feedHandlers, startFeeds } from '@/background/feeds';
 import { fileHandlers } from '@/background/files';
 import { jobHandlers } from '@/background/jobs';
@@ -36,6 +37,7 @@ export default defineBackground({
       ...syncHandlers,
       ...feedHandlers,
       ...reminderHandlers,
+      ...emailHandlers,
     };
     serve(handlers);
     startSyncSchedule();
