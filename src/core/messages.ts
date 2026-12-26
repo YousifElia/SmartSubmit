@@ -160,6 +160,11 @@ export interface Protocol {
   'feeds.add': [{ input: string }, Feed];
   /** Check one list, or all of them, now. */
   'feeds.check': [{ id?: string }, FeedsMeta];
+  /**
+   * Show any reminders about applications that are due now, or as of `now`
+   * (for tests). Resolves to how many were shown.
+   */
+  'reminders.check': [{ now?: number } | void, number];
   /** The person has looked: nothing is waiting any more. */
   'feeds.seen': [void, void];
   /** Track a posting from a list as an application. */
@@ -281,6 +286,7 @@ const PAGE_ONLY: ReadonlySet<MessageType> = new Set<MessageType>([
   'feeds.check',
   'feeds.seen',
   'feeds.track',
+  'reminders.check',
   'sync.status',
   'auth.cancelSignUp',
   'auth.signUp',

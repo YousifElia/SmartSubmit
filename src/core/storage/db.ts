@@ -11,6 +11,7 @@
  *   l/connections         LinkedIn connections (this device only)
  *   g/<feedId>            what this device found on a followed job list
  *   m/feeds               how each list's checks went, and what is new
+ *   m/reminders           the reminders this device has shown
  *   m/dirty               records changed locally and not yet synced
  *   m/dirtyFiles          files changed locally and not yet synced
  *
@@ -31,6 +32,7 @@ import {
   type Rec,
   type Connections,
   type FeedState,
+  type RemindersSent,
   type FeedsMeta,
   type JobSiteAccount,
   JOB_SITE_ACCOUNT_ID,
@@ -46,6 +48,7 @@ const CONNECTIONS_KEY = 'l/connections';
 /** Job lists: what each list held at its last check, on this device only. */
 const feedKey = (id: string) => `g/${id}`;
 export const FEEDS_META_KEY = 'm/feeds';
+export const REMINDERS_KEY = 'm/reminders';
 export const DIRTY_KEY = 'm/dirty';
 export const DIRTY_FILES_KEY = 'm/dirtyFiles';
 
@@ -60,7 +63,8 @@ export type Mutation =
   | { op: 'settings'; value: Settings }
   | { op: 'connections'; value: Connections | null }
   | { op: 'feedState'; id: string; value: FeedState | null }
-  | { op: 'feedsMeta'; value: FeedsMeta | null };
+  | { op: 'feedsMeta'; value: FeedsMeta | null }
+  | { op: 'remindersSent'; value: RemindersSent | null };
 
 export interface MutateOptions {
   /**
@@ -182,6 +186,15 @@ export async function getFeedStates(ids: string[]): Promise<Record<string, FeedS
 export async function getFeedsMeta(): Promise<FeedsMeta> {
   const stored = await read<FeedsMeta>(FEEDS_META_KEY);
   return stored && typeof stored.byFeed === 'object' ? stored : { byFeed: {} };
+}
+
+export async function getRemindersSent(): Promise<RemindersSent> {
+  const stored = await read<RemindersSent>(REMINDERS_KEY);
+  return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+}
+
+export function saveRemindersSent(sent: RemindersSent): Promise<void> {
+  return mutate([{ op: 'remindersSent', value: sent }]);
 }
 
 export async function getFile(id: string): Promise<string | null> {
@@ -316,6 +329,9 @@ async function applyNow(mutations: Mutation[], options: MutateOptions): Promise<
         break;
       case 'feedsMeta':
         setOrDelete(set, del, FEEDS_META_KEY, m.value);
+        break;
+      case 'remindersSent':
+        setOrDelete(set, del, REMINDERS_KEY, m.value);
         break;
     }
   }
@@ -540,6 +556,8 @@ export async function wipeLocalData(): Promise<void> {
       mutations.push({ op: 'feedState', id: key.slice(2), value: null });
     } else if (key === FEEDS_META_KEY) {
       mutations.push({ op: 'feedsMeta', value: null });
+    } else if (key === REMINDERS_KEY) {
+      mutations.push({ op: 'remindersSent', value: null });
     }
   }
   await mutate(mutations);

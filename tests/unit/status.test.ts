@@ -41,7 +41,7 @@ describe('statuses', () => {
 
   it('groups every status once for the picker', () => {
     const all = STATUS_GROUPS.flatMap((g) => g.statuses.map((s) => s.value));
-    expect(new Set(all).size).toBe(14);
+    expect(new Set(all).size).toBe(15);
     expect(STATUS_GROUPS.map((g) => g.label)).toEqual(['Not applied yet', 'In progress', 'Closed']);
   });
 });
@@ -68,6 +68,18 @@ describe('withStatus', () => {
     expect(withStatus(job('interviewing', { interviewing: 5 }), 'rejected', 9).reached).toEqual({ interviewing: 5 });
     expect(withStatus(job('offer', { offer: 5 }), 'accepted', 9).reached).toEqual({ offer: 5 });
     expect(withStatus(job('interview2', { interview2: 5 }), 'declined', 9).reached).toEqual({ interview2: 5, offer: 9 });
+  });
+
+  it('keeps an OA and a recruiter screen whichever came first', () => {
+    const screened = withStatus(withStatus(job('applied'), 'screen', 10), 'oa', 20);
+    expect(screened.reached).toEqual({ screen: 10, oa: 20 });
+    expect(withStatus(screened, 'screen', 30).reached).toEqual({ screen: 10, oa: 20 });
+    expect(stepsReached(screened).map((s) => s.stage)).toEqual(['oa', 'screen']);
+    expect(journey(screened)!.steps).toEqual(['applied', 'oa', 'screen']);
+    expect(journey(withStatus(screened, 'interview2', 40))!.steps).toEqual(['applied', 'oa', 'screen', 'interviewing', 'interview2']);
+    // Going back to applied is still a correction.
+    expect(withStatus(screened, 'applied', 50).reached).toEqual({});
+    expect(statusLabel('screen')).toBe('Recruiter screen');
   });
 
   it('notes when an application ended, and forgets it once it opens again', () => {

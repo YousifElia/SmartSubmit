@@ -308,6 +308,7 @@ export type JobStatus =
   | 'started'
   | 'applied'
   | 'oa'
+  | 'screen'
   | 'interviewing'
   | 'interview2'
   | 'interview3'
@@ -319,8 +320,11 @@ export type JobStatus =
   | 'ghosted'
   | 'withdrawn';
 
-/** The steps after applying that an application can reach, in order. */
-export type JobStage = 'oa' | 'interviewing' | 'interview2' | 'interview3' | 'interview4' | 'offer';
+/**
+ * The steps after applying that an application can reach, in order. An
+ * online assessment and a recruiter screen can come either way round.
+ */
+export type JobStage = 'oa' | 'screen' | 'interviewing' | 'interview2' | 'interview3' | 'interview4' | 'offer';
 
 /** A block of job-description content, already reduced to safe plain data. */
 export type RichBlock =
@@ -418,6 +422,14 @@ export interface Settings {
     range: TimeRange;
     /** For the range "since": the day it starts. */
     since: number | null;
+  };
+  /** Notifications about applications, from this device while the browser is open. */
+  reminders: {
+    /** Remind to follow up on an application that has had no reply for `followUpDays`. */
+    followUp: boolean;
+    followUpDays: number;
+    /** Remind the day before a step dated ahead, such as an interview. */
+    upcoming: boolean;
   };
   /** Checking the job lists followed on GitHub (see `Feed`). */
   feeds: {
@@ -617,3 +629,8 @@ export interface Rec<T> {
   /** Absent only on deletion markers. */
   data: T;
 }
+
+// ───────────────────────────── Reminders ─────────────────────────────
+
+/** The reminders this device has shown, so none is shown twice: when each was shown, by what it was about. */
+export type RemindersSent = Record<string, number>;

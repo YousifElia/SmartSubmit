@@ -120,6 +120,7 @@ export function defaultSettings(): Settings {
     },
     panel: { side: 'right', hiddenHosts: [] },
     applications: { noAnswerAfterDays: 28, hideUnanswered: false, range: 'all', since: null },
+    reminders: { followUp: false, followUpDays: 7, upcoming: false },
     feeds: { intervalMinutes: 60, notify: false },
     account: { email: '', password: '' },
   };

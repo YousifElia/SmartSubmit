@@ -58,7 +58,7 @@ function Page({ route, navigate }: { route: string; navigate: (r: string) => voi
     case 'answers':
       return <AnswersPage />;
     case 'jobs':
-      return <JobsPage navigate={navigate} />;
+      return <JobsPage jobId={arg} navigate={navigate} />;
     case 'feeds':
       return <FeedsPage navigate={navigate} />;
     case 'tailor':
