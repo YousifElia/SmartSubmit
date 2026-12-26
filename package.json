@@ -2,7 +2,7 @@
   "name": "smartsubmit",
   "version": "0.6.0",
   "private": true,
-  "description": "Autofill job applications, remember your answers, and tailor your resume with Claude or a local model.",
+  "description": "Autofill job applications, tailor your resume to each posting, and see where every application went.",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -14,6 +14,7 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox --mv3",
     "zip:all": "wxt zip && wxt zip -b firefox --mv3",
+    "zip:store": "node scripts/store-build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

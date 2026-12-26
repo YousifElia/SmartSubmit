@@ -128,6 +128,29 @@ npm run zip:all        # both, as zips in .output/
 
 `npm run dev` and `npm run dev:firefox` start a browser with the extension loaded and reload it as you edit.
 
+### For Firefox Add-ons reviewers
+
+The Firefox package is built from this source package with:
+
+```
+npm ci
+npm run zip:firefox
+```
+
+The package is `.output/smartsubmit-<version>-firefox.zip`, and its files are in `.output/firefox-mv3/`. They match the submitted add-on exactly. This was checked on Ubuntu 24.04 with both Node.js 22.23 / npm 10.9 and Node.js 24.24 / npm 11.21: each gave identical files. No `.env` file, environment variable or other setup is needed. The store version has no built-in sync server; people who want sync enter their own.
+
+WXT (Vite and Rollup) bundles and minifies the TypeScript in `src/`; nothing is obfuscated. The third-party code comes from npm, at the versions pinned in `package-lock.json`.
+
+### Store packages
+
+`npm run zip:store` builds what goes to the stores the same way, from the source package in a fresh folder, and puts it in `.output/store/`:
+
+- `smartsubmit-<version>-chrome-web-store.zip`: without the manifest `key`, which the Chrome Web Store refuses on a new item. The store gives the extension its own ID.
+- `smartsubmit-<version>-firefox-addons.zip`, and `smartsubmit-<version>-firefox-sources.zip` to upload with it.
+- `privacy-policy.txt`: [PRIVACY.md](PRIVACY.md) as plain text, for the Firefox Add-ons form.
+
+The listing texts, privacy answers and pictures are in [`store/`](store).
+
 ## Tests
 
 ```

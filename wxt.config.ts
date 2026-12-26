@@ -7,8 +7,10 @@ import { ATS_HOST_PATTERNS } from './src/core/sites';
  * (henggcjkamgnddjcjhfnfbgfecmankpd). Without it, Chrome derives the ID from
  * the folder an unpacked extension is loaded from, so a new version loaded
  * from another folder would start with empty storage. Public by design; the
- * Chrome Web Store sets its own key, so leave it out of a store upload.
+ * Chrome Web Store sets its own key and refuses a new item that has one, so
+ * store builds (`npm run zip:store`, which sets SMARTSUBMIT_STORE) leave it out.
  */
+const STORE = process.env.SMARTSUBMIT_STORE === '1';
 const CHROME_KEY =
   'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAshbzWH2OZ67tmStisYRV4t2IZHaFCnqKrW2uIzF/lAPQ8XkHWm2eQFXX9tpktymkGdEqhUp4wspPwm95cNcmGB/gErFpovurHVN5PBLtoS6hGn1I1NTSArexHCK1tnzcFdffWPacskQhQLEUUIpZ08gTudoKl0j1HxWB4BZsoEv2e/Z7Op1ECdEDYXCyGHILhCtqiXfDbHONDpqYT3S6ox5Xhov/f1Ri43NN27CBLQFUyNI2tcOIQvaL7XB7nBEV0pXZxnjzW8+gELaWgyXWbXnugtmYQXBiZ58qtAsdAoh8UdZupJqlQdNy6aF11poMHubqpqrDri9shhz0vO/hMQIDAQAB';
 
@@ -20,6 +22,11 @@ export default defineConfig({
   imports: false,
   modules: ['@wxt-dev/module-react'],
   manifestVersion: 3,
+  zip: {
+    // The source package Firefox's reviewers build from: what the build needs,
+    // without the test fixtures, store artwork or test output.
+    excludeSources: ['tests/**', 'store/**', 'test-results/**', 'playwright-report/**'],
+  },
   vite: () => ({
     plugins: [tailwindcss()],
   }),
@@ -27,7 +34,7 @@ export default defineConfig({
     name: 'SmartSubmit',
     short_name: 'SmartSubmit',
     description:
-      'Autofill job applications, remember your answers, and tailor your resume with Claude or a local model.',
+      'Autofill job applications, tailor your resume to each posting, and see where every application went.',
     permissions: [
       'storage',
       'unlimitedStorage',
@@ -72,6 +79,6 @@ export default defineConfig({
             gecko_android: { strict_min_version: '142.0' },
           },
         }
-      : { minimum_chrome_version: '116', key: CHROME_KEY }),
+      : { minimum_chrome_version: '116', ...(STORE ? {} : { key: CHROME_KEY }) }),
   }),
 });
