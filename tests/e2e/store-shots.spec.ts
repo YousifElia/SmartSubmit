@@ -264,6 +264,7 @@ test('store pictures', async ({ app }) => {
   // 3. Tailoring the resume for a posting, with a model on this computer.
   ollama.respond = tailoredReply;
   await page.evaluate(() => (window.location.hash = '#/tailor/pinecrest'));
+  for (const name of ['AWS', 'CI/CD']) await page.getByRole('checkbox', { name: `I have ${name}` }).click();
   await page.getByRole('button', { name: 'Tailor resume' }).click();
   await expect(page.getByRole('heading', { name: 'Review the tailored resume' })).toBeVisible();
   await expect(page.getByTestId('guard-notes')).toContainText('Kubernetes');

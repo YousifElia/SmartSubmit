@@ -53,7 +53,7 @@ test.describe('Tailor, beside Attach', () => {
     const panel = page.locator('smartsubmit-panel');
     const section = panel.getByTestId('panel-tailor');
     await expect(section).toContainText('From “General resume”. Keyword match now');
-    await expect(section).toContainText('Brought forward:');
+    await expect(section).toContainText('Already in it:');
     await section.getByRole('radio', { name: 'Strong' }).click();
     await section.getByRole('button', { name: 'Tailor with qwen2.5:7b' }).click();
 
@@ -84,9 +84,9 @@ test.describe('Tailor, beside Attach', () => {
     const panel = page.locator('smartsubmit-panel');
     const section = panel.getByTestId('panel-tailor');
     // No model here: the setup steps are open, and Claude is the way.
-    await expect(section).toContainText('No model is set up on this computer yet');
+    await expect(section).toContainText('No model is set up yet: see below for a free one, or use Claude.');
     await expect(section.locator('.tailor-help')).toHaveAttribute('open', '');
-    await expect(section.locator('.tailor-help')).toContainText('ollama pull qwen2.5:7b');
+    await expect(section.locator('.tailor-help')).toContainText('paste a free key from Google AI Studio');
     await expect(section.getByRole('button', { name: /Tailor with qwen/ })).toHaveCount(0);
 
     await section.getByRole('button', { name: 'Tailor with Claude' }).click();
@@ -113,7 +113,9 @@ test.describe('Tailor, beside Attach', () => {
     const page = app.dashboard;
     await page.evaluate(() => (window.location.hash = '#/ai'));
     const guide = page.getByTestId('tailor-guide');
+    await expect(guide).toContainText('Get a key from Google AI Studio');
     await expect(guide).toContainText('press Tailor, beside Attach');
+    await guide.getByText('With a model on your computer').click();
     await expect(guide).toContainText('ollama pull qwen2.5:7b');
     await guide.getByRole('tab', { name: 'Windows' }).click();
     await expect(guide).toContainText('SetEnvironmentVariable("OLLAMA_ORIGINS"');

@@ -31,11 +31,55 @@ export function companyMatch(a: string, b: string): number {
   if (!x || !y) return 0;
   if (x === y) return 1;
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
-  // Whole leading words only, and not a word too common to identify anyone.
-  if (short.length >= 3 && (long.startsWith(`${short} `) || long === short) && !/^(the|global|first|national|united|american|canadian|general)$/.test(short)) return 0.85;
+  if (telling(short) && long.startsWith(`${short} `)) return 0.85;
   return 0;
 }
 
+/** Whether a name is enough to know a company by when it is only the start of the other: not a word too common to identify anyone. */
+const telling = (name: string): boolean => name.length >= 3 && !/^(the|global|first|national|united|american|canadian|general)$/.test(name);
+
+/** "acme robotics labs" → "acme", "acme robotics". */
+function starts(name: string): string[] {
+  const out: string[] = [];
+  for (let at = name.indexOf(' '); at > 0; at = name.indexOf(' ', at + 1)) out.push(name.slice(0, at));
+  return out.filter(telling);
+}
+
+/**
+ * Connections by company, for asking about many companies: the same answers
+ * as connectionsAt, without comparing every name each time. Thousands of
+ * connections against a job list's thousands of postings needs it.
+ */
+export function indexConnections(connections: Connection[]): (company: string) => Connection[] {
+  const exact = new Map<string, number[]>();
+  const longer = new Map<string, number[]>();
+  const add = (map: Map<string, number[]>, key: string, i: number) => {
+    const list = map.get(key);
+    if (list) list.push(i);
+    else map.set(key, [i]);
+  };
+  connections.forEach((c, i) => {
+    const name = normalizeCompany(c.company);
+    if (!name) return;
+    add(exact, name, i);
+    for (const start of starts(name)) add(longer, start, i);
+  });
+  const answers = new Map<string, Connection[]>();
+  return (company) => {
+    const name = normalizeCompany(company);
+    if (!name) return [];
+    let found = answers.get(name);
+    if (!found) {
+      const same = exact.get(name) ?? [];
+      const close = [...(longer.get(name) ?? []), ...starts(name).flatMap((start) => exact.get(start) ?? [])].sort((a, b) => a - b);
+      found = [...same, ...close].map((i) => connections[i]!);
+      answers.set(name, found);
+    }
+    return found;
+  };
+}
+
+/** The people at a company, those whose company has the very same name first. */
 export function connectionsAt(company: string, connections: Connection[]): Connection[] {
   if (!company.trim()) return [];
   return connections

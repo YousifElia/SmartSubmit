@@ -4,7 +4,7 @@
  *
  * Content scripts never read storage directly. They ask the background for
  * exactly what they need, and no handler ever returns a secret (sync session,
- * encryption key, or the OpenAI-compatible API key).
+ * encryption key, or an AI service's API key).
  */
 import { browser } from 'wxt/browser';
 import type { JobForPrompt } from './ai/prompts';
@@ -13,6 +13,7 @@ import type { EmailMessage } from './jobs/email';
 import type { Referrer } from './autofill/values';
 import type { JobCapture } from './jobs/extract';
 import type { MatchReport } from './jobs/keywords';
+import type { ResumeRating } from './resume/rating';
 import type { SiteId } from './sites';
 import type { Mutation } from './storage/db';
 import type {
@@ -154,7 +155,7 @@ export interface Protocol {
    * Keyword match between a resume and a job: a tracked one (its score is
    * stored) or a posting captured on the current page and not yet tracked.
    */
-  'job.match': [{ jobId?: string; blocks?: RichBlock[]; resume: ResumeRef }, MatchReport];
+  'job.match': [{ jobId?: string; blocks?: RichBlock[]; resume: ResumeRef }, JobMatch];
   'tailored.forJob': [{ jobId: string }, TailoredResume[]];
   /**
    * How many people the user knows at a company, and where their saved
@@ -184,7 +185,7 @@ export interface Protocol {
   'feeds.track': [{ feedId: string; key: string }, Job];
 
   /**
-   * Draft an answer to an application question with the local model. Tailoring
+   * Draft an answer to an application question with the model that is set up. Tailoring
    * and resume reading run in the dashboard instead, where a long generation
    * is not cut short by the background script's lifetime.
    */
@@ -195,8 +196,10 @@ export interface Protocol {
 
   /** What tailoring would work from, and the request to paste into Claude. */
   'tailor.prepare': [TailorRequest, TailorPreview];
-  /** Tailor with the model on this computer. */
+  /** Tailor with the model that is set up. */
   'tailor.run': [TailorRequest, TailorResult];
+  /** Add the confirmed keywords to the skills and change nothing else. No AI. */
+  'tailor.add': [TailorRequest, TailorResult];
   /** Read a reply copied from Claude. */
   'tailor.read': [TailorRequest & { reply: string }, TailorResult];
   /** Keep a tailored version for a job, and attach it to that application. Checked again first. */
@@ -224,6 +227,13 @@ export interface TailorRequest {
   resume: ResumeRef;
   job: TailorJob;
   strength: TailorStrength;
+  /** Keywords the resume is missing that the person says they have, to add as skills. */
+  add?: string[];
+}
+
+/** How a resume does against a posting, and SmartSubmit's rating of it for that job. */
+export interface JobMatch extends MatchReport {
+  rating: ResumeRating | null;
 }
 
 export interface TailorPreview {
@@ -235,8 +245,12 @@ export interface TailorPreview {
   before: number;
   matched: string[];
   missing: string[];
-  /** The model on this computer, when one is set up. */
+  /** Of the missing ones, those that can be added as skills, and those the person's profile already lists. */
+  addable: string[];
+  inProfile: string[];
+  /** The model that is set up, if any, and the online service it runs on (null when it runs on this computer). */
   model: string | null;
+  online: string | null;
 }
 
 export interface TailorResult extends TailorOutcome {

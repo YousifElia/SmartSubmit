@@ -16,8 +16,7 @@ import { discoverFields, type FormField } from '@/core/autofill/fields';
 import { classify } from '@/core/autofill/classify';
 import { REFERRAL_KEYS } from '@/core/autofill/model';
 import { captureJob as captureFromPage, jobCountry, postingKey, type JobCapture } from '@/core/jobs/extract';
-import type { MatchReport } from '@/core/jobs/keywords';
-import { send, type ReferralSummary, type ResumeRef, type Snapshot, type TailorPreview, type TailorRequest, type TailorResult, type TailorStrength } from '@/core/messages';
+import { send, type JobMatch, type ReferralSummary, type ResumeRef, type Snapshot, type TailorPreview, type TailorRequest, type TailorResult, type TailorStrength } from '@/core/messages';
 import type { SiteId } from '@/core/sites';
 import type { Job, JobStatus, Profile, TailoredResume } from '@/core/types';
 import { fillText } from '@/core/autofill/fill';
@@ -55,7 +54,7 @@ export interface PanelState {
   referrals: ReferralSummary | null;
   /** Its record in the tracker, once tracked. */
   job: Job | null;
-  match: MatchReport | null;
+  match: JobMatch | null;
   /** An action on the job in progress. */
   jobBusy: '' | 'pdf' | 'track';
   /** Tailoring the resume to this job, beside Attach. */
@@ -63,11 +62,13 @@ export interface PanelState {
 }
 
 export interface TailorUi {
-  /** closed: hidden; setup: choose how; running: the local model is working; handoff: by copy and paste with Claude; review: a result to check. */
+  /** closed: hidden; setup: choose how; running: the model is working; handoff: by copy and paste with Claude; review: a result to check. */
   phase: 'closed' | 'setup' | 'running' | 'handoff' | 'review';
   strength: TailorStrength;
   preview: TailorPreview | null;
   result: TailorResult | null;
+  /** Missing keywords ticked, or unticked, as ones the user has. Until then, those on their profile count. */
+  have: Record<string, boolean>;
   error: string;
   /** The request for Claude was copied. */
   copied: boolean;
@@ -75,7 +76,10 @@ export interface TailorUi {
   busy: boolean;
 }
 
-const TAILOR_CLOSED: TailorUi = { phase: 'closed', strength: 'balanced', preview: null, result: null, error: '', copied: false, busy: false };
+const TAILOR_CLOSED: TailorUi = { phase: 'closed', strength: 'balanced', preview: null, result: null, have: {}, error: '', copied: false, busy: false };
+
+/** The missing keywords the user says they have: what they ticked, else what their profile lists. */
+export const havingOf = (t: TailorUi): string[] => (t.preview?.addable ?? []).filter((name) => t.have[name] ?? t.preview!.inProfile.includes(name));
 
 export type Draft =
   | { state: 'working' }
@@ -95,6 +99,9 @@ export class Controller {
   private used = false;
   private submitWatch: (() => void) | null = null;
   private matchFor = '';
+  /** Which look at the posting is the latest, and the one under way. */
+  private preparation = 0;
+  private preparing: Promise<void> = Promise.resolve();
 
   constructor(site: SiteId, private doc: Document) {
     this.adapter = adapterFor(site);
@@ -216,25 +223,55 @@ export class Controller {
     if (!capture || capture.blocks.length === 0) throw new Error('The job description couldn’t be read from this page, so there is nothing to tailor to.');
     const resume = this.resumeRef();
     if (!resume) throw new Error('Choose a resume to attach first: that is the one tailored.');
-    return { resume, job: capture, strength: this.state.tailor.strength };
+    return { resume, job: capture, strength: this.state.tailor.strength, add: havingOf(this.state.tailor) };
   }
 
   /** Open or close the Tailor section beside Attach. */
   async toggleTailor(): Promise<void> {
     if (this.state.tailor.phase !== 'closed') {
-      this.set({ tailor: { ...TAILOR_CLOSED, strength: this.state.tailor.strength } });
+      this.preparation++;
+      this.set({ tailor: { ...TAILOR_CLOSED, strength: this.state.tailor.strength, have: this.state.tailor.have } });
       return;
     }
     this.setTailor({ phase: 'setup', error: '', result: null, copied: false });
     await this.prepareTailor();
   }
 
-  private async prepareTailor(): Promise<void> {
+  private prepareTailor(): Promise<void> {
+    const mine = ++this.preparation;
+    this.preparing = (async () => {
+      try {
+        const known = this.state.tailor.preview;
+        let preview = await send('tailor.prepare', await this.tailorRequest());
+        if (mine !== this.preparation) return;
+        this.setTailor({ preview, error: '' });
+        // The first look finds which missing keywords the profile lists; the request then has to say so.
+        if (!known && havingOf(this.state.tailor).length > 0) {
+          preview = await send('tailor.prepare', await this.tailorRequest());
+          if (mine === this.preparation) this.setTailor({ preview });
+        }
+      } catch (error) {
+        if (mine === this.preparation) this.setTailor({ preview: null, error: error instanceof Error ? error.message : String(error) });
+      }
+    })();
+    return this.preparing;
+  }
+
+  /** Tick or untick a missing keyword as one the user has. */
+  async toggleHave(name: string): Promise<void> {
+    const { tailor } = this.state;
+    this.setTailor({ have: { ...tailor.have, [name]: !havingOf(tailor).includes(name) }, copied: false });
+    await this.prepareTailor();
+  }
+
+  /** Add the ticked keywords to the skills, without AI. */
+  async addKeywords(): Promise<void> {
+    this.setTailor({ busy: true, error: '' });
     try {
-      const preview = await send('tailor.prepare', await this.tailorRequest());
-      this.setTailor({ preview, error: '' });
+      const result = await send('tailor.add', await this.tailorRequest());
+      this.setTailor({ phase: 'review', result, busy: false });
     } catch (error) {
-      this.setTailor({ preview: null, error: error instanceof Error ? error.message : String(error) });
+      this.setTailor({ busy: false, error: error instanceof Error ? error.message : String(error) });
     }
   }
 
@@ -243,7 +280,7 @@ export class Controller {
     await this.prepareTailor();
   }
 
-  /** Tailor with the model on this computer. */
+  /** Tailor with the model that is set up. */
   async tailorWithModel(): Promise<void> {
     this.setTailor({ phase: 'running', error: '' });
     try {
@@ -266,6 +303,8 @@ export class Controller {
   }
 
   async copyTailorRequest(): Promise<void> {
+    // A keyword ticked just now has to be in the request.
+    await this.preparing;
     const preview = this.state.tailor.preview;
     if (!preview) return;
     await copyToClipboard(preview.request, this.doc);
@@ -359,7 +398,7 @@ export class Controller {
       }
       return;
     }
-    // No local model: prepare the request for claude.ai instead.
+    // No model set up: prepare the request for claude.ai instead.
     try {
       const text = await send('ai.draftPrompt', request);
       await copyToClipboard(text, this.doc);

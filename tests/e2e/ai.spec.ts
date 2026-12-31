@@ -55,7 +55,8 @@ test.describe('AI', () => {
     ollama.allowExtensions = false;
     const page = app.dashboard;
     await page.evaluate(() => (window.location.hash = '#/ai'));
-    await page.getByRole('button', { name: 'Set up a local model' }).click();
+    await page.getByRole('radio', { name: 'Ollama' }).click();
+    await expect(page.getByTestId('ai-privacy')).toContainText('on your computer');
     await page.getByLabel('Address').fill(ollama.url);
     await page.getByRole('button', { name: 'Check connection' }).click();
     const help = page.getByTestId('ollama-origins-help');
@@ -68,7 +69,7 @@ test.describe('AI', () => {
     ollama.allowExtensions = true;
     await page.getByRole('button', { name: 'Check connection' }).click();
     await expect(page.getByText('Connected. 2 models available; SmartSubmit will use llama3.2:3b.')).toBeVisible();
-    await page.getByLabel('Model').selectOption('qwen2.5:7b');
+    await page.getByLabel('Model', { exact: true }).selectOption('qwen2.5:7b');
     await expect(page.getByText('SmartSubmit will use qwen2.5:7b.')).toBeVisible();
   });
 
@@ -124,13 +125,15 @@ test.describe('AI', () => {
     const page = app.dashboard;
     await page.bringToFront();
     await page.evaluate((id) => (window.location.hash = `#/tailor/${id}`), job.id);
-    // No local model: Claude is the choice.
-    await expect(page.getByRole('button', { name: /Model on this computer/ })).toBeDisabled();
+    // No model set up: Claude is the choice.
+    await expect(page.getByRole('button', { name: /A free model/ })).toBeDisabled();
     await page.getByRole('button', { name: 'Tailor resume' }).click();
     await expect(page.getByRole('button', { name: 'Copy request' })).toBeVisible();
     await page.getByText(/See what will be sent/).click();
     await expect(page.locator('pre')).toContainText('You edit; you never invent.');
     await expect(page.locator('pre')).toContainText('so I can paste it back into SmartSubmit.');
+    // Who the resume belongs to is not in it.
+    await expect(page.locator('pre')).not.toContainText(/Testerson|avery\.|555/);
 
     // A reply as copied from a chat: prose around a fenced block.
     await page.getByLabel('Claude’s reply').fill(`Here is your tailored resume:\n\n\`\`\`json\n${cheatingReply()}\n\`\`\`\n\nGood luck!`);

@@ -1,13 +1,13 @@
-/** The three AI tasks, run against a local model. */
+/** The three AI tasks, run against the model that is set up. */
 import type { ResumeDoc } from '../types';
 import type { AiClient } from './providers';
-import { draftAnswerPrompt, parseResumePrompt, tailorPrompt } from './prompts';
+import { draftAnswerPrompt, parseResumePrompt, type Prompt } from './prompts';
 import { jsonSchema, readDraftReply, readResumeReply, readTailorReply, ResumeDocSchema, TailorSchema, type TailorReply } from './schema';
 
 type Options = { signal?: AbortSignal; onProgress?: (chars: number) => void };
 
-export async function runTailor(client: AiClient, input: Parameters<typeof tailorPrompt>[0], options: Options = {}): Promise<TailorReply> {
-  const reply = await client.chat({ prompt: tailorPrompt(input), schema: jsonSchema(TailorSchema), ...options });
+export async function runTailor(client: AiClient, prompt: Prompt, options: Options = {}): Promise<TailorReply> {
+  const reply = await client.chat({ prompt, schema: jsonSchema(TailorSchema), ...options });
   return readTailorReply(reply);
 }
 

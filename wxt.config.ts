@@ -65,11 +65,11 @@ export default defineConfig({
       // End-to-end test builds only (`--mode e2e`): the tests cannot click the
       // toolbar button, which is what normally grants access to an unknown
       // site, so the test build may reach the reserved `.example` domain.
-      // And the webmail address its stand-in mail page is served at.
-      ...(mode === 'e2e' ? ['*://*.example/*', 'https://mail.google.com/*'] : []),
+      // And the addresses its stand-in mail page and stand-in models are served at.
+      ...(mode === 'e2e' ? ['*://*.example/*', 'https://mail.google.com/*', 'https://generativelanguage.googleapis.com/*', 'https://api.anthropic.com/*'] : []),
     ],
     // Requested at runtime only, and only for the single origin involved, when
-    // you point the local-model setting at a machine other than localhost.
+    // you choose a model that isn't on this computer.
     optional_host_permissions: ['*://*/*'],
     // Asked for only when you turn on notifications for new jobs on your
     // lists, or reminders about your applications.

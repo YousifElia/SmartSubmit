@@ -3,13 +3,14 @@
  * and keep track of who said yes. People you know come from LinkedIn's own
  * export of your connections; SmartSubmit never visits LinkedIn for you.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ClipboardCopy, ExternalLink, Pencil, Plus, Sparkles, Trash2, Upload, UserRoundSearch, UsersRound } from 'lucide-react';
-import { AiError, clientFor } from '@/core/ai/providers';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, ClipboardCopy, ExternalLink, Pencil, Plus, Search, Sparkles, Trash2, Upload, UserRoundSearch, UsersRound } from 'lucide-react';
+import { AiError, readyClient } from '@/core/ai/providers';
+import { isClosed } from '@/core/jobs/status';
 import { jobKeywords, matchResume, resumeText } from '@/core/jobs/keywords';
 import { educationByRecency } from '@/core/profile';
 import { fullName, linkedinSearches, readConnectionsFile } from '@/core/referrals/linkedin';
-import { byProgress, connectionsAt, groupByCompany, rankForRole, referralsAt, referrerAt, type Ranked } from '@/core/referrals/match';
+import { byProgress, connectionsAt, groupByCompany, indexConnections, normalizeCompany, rankForRole, referralsAt, referrerAt, type Ranked } from '@/core/referrals/match';
 import {
   CHANNELS,
   finishMessage,
@@ -28,7 +29,7 @@ import type { Connection, Connections, Job, Profile, Referral, ReferralStatus } 
 import { newId } from '@/core/util/id';
 import { Handoff } from '@/ui/ai/Handoff';
 import { copyText } from '@/ui/clipboard';
-import { useCollection, useLive, useSettings } from '@/ui/hooks';
+import { useCollection, useConnections, useLive, useSettings } from '@/ui/hooks';
 import { Badge, Button, Card, EmptyState, Modal, Notice, PageHeader, Segmented, SelectField, Spinner, TextArea, TextField } from '@/ui/kit';
 
 const STATUSES: { value: ReferralStatus; label: string; tone: 'neutral' | 'brand' | 'green' | 'amber' | 'red' }[] = [
@@ -40,13 +41,6 @@ const STATUSES: { value: ReferralStatus; label: string; tone: 'neutral' | 'brand
 ];
 
 const statusOf = (s: ReferralStatus) => STATUSES.find((x) => x.value === s) ?? STATUSES[0]!;
-
-function useConnections(): Connections | null | undefined {
-  return useLive(
-    () => db.getConnections(),
-    (c) => c.kind === 'connections',
-  );
-}
 
 function useProfile(): Profile | undefined {
   return useLive(
@@ -66,10 +60,26 @@ async function saveReferral(referral: Referral): Promise<void> {
 
 // ───────────────────────────── Connections ─────────────────────────────
 
+const STALE_DAYS = 90;
+const DOWNLOAD_PAGE = 'https://www.linkedin.com/mypreferences/d/download-my-data';
+
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">{n}</span>
+      <div className="min-w-0 flex-1 text-[13px] leading-relaxed text-slate-600">
+        <p className="text-sm font-medium text-ink">{title}</p>
+        <div className="mt-1.5">{children}</div>
+      </div>
+    </li>
+  );
+}
+
 function ConnectionsCard({ connections }: { connections: Connections | null }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [guide, setGuide] = useState(false);
   const upload = async (file: File) => {
     setBusy(true);
     setError('');
@@ -77,27 +87,28 @@ function ConnectionsCard({ connections }: { connections: Connections | null }) {
       const items = readConnectionsFile(file.name, new Uint8Array(await file.arrayBuffer()));
       if (items.length === 0) throw new Error('That file lists no connections.');
       await db.mutate([{ op: 'connections', value: { importedAt: Date.now(), items } }]);
+      setGuide(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That file could not be read.');
     } finally {
       setBusy(false);
     }
   };
+  const days = connections ? Math.floor((Date.now() - connections.importedAt) / 86_400_000) : 0;
+  const choose = () => input.current?.click();
   return (
     <Card
-      title="Your LinkedIn connections"
-      description="SmartSubmit finds the people you know at a company from LinkedIn’s own copy of your connections. It never visits LinkedIn for you."
+      title={connections ? 'Your LinkedIn connections' : 'Connect LinkedIn'}
+      description="See who you know at each company you apply to, and who to ask for a referral."
       actions={
-        <>
-          {connections && (
+        connections && (
+          <>
             <Button variant="ghost" icon={<Trash2 size={15} />} onClick={() => void db.mutate([{ op: 'connections', value: null }])}>
               Remove
             </Button>
-          )}
-          <Button variant={connections ? 'secondary' : 'primary'} busy={busy} icon={<Upload size={15} />} onClick={() => input.current?.click()}>
-            {connections ? 'Import again' : 'Import connections'}
-          </Button>
-        </>
+            <Button onClick={() => setGuide(!guide)}>{guide ? 'Hide steps' : 'Update'}</Button>
+          </>
+        )
       }
     >
       <input
@@ -112,31 +123,215 @@ function ConnectionsCard({ connections }: { connections: Connections | null }) {
           e.target.value = '';
         }}
       />
-      {connections ? (
+      {connections && (
         <p className="text-[13px] text-slate-600" data-testid="connections-status">
           {connections.items.length.toLocaleString()} connections, imported {new Date(connections.importedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}.
           They stay on this browser: never synced, never in a backup.
         </p>
-      ) : (
-        <ol className="list-decimal space-y-1 pl-5 text-[13px] leading-relaxed text-slate-600">
-          <li>
-            On LinkedIn, open{' '}
-            <a className="font-medium text-brand-700 underline" href="https://www.linkedin.com/mypreferences/d/download-my-data" target="_blank" rel="noreferrer">
-              Get a copy of your data
-            </a>{' '}
-            (Settings & Privacy, Data privacy).
-          </li>
-          <li>
-            Choose <b className="font-medium text-ink">Connections</b> and request the archive. LinkedIn emails you a link, usually within about ten minutes.
-          </li>
-          <li>Download it and import it here: the .zip as it comes, or the Connections.csv inside it.</li>
-        </ol>
+      )}
+      {connections && days > STALE_DAYS && !guide && (
+        <div className="mt-3">
+          <Notice tone="amber">This list is {Math.floor(days / 30)} months old. People change jobs: press Update to bring in a new copy.</Notice>
+        </div>
+      )}
+      {(!connections || guide) && (
+        <div className={connections ? 'mt-5' : ''}>
+          <ol className="space-y-4">
+            <Step n={1} title="Ask LinkedIn for your connections">
+              <a
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-medium text-ink ring-1 ring-inset ring-slate-300 hover:bg-slate-50"
+                href={DOWNLOAD_PAGE}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink size={15} /> Open LinkedIn’s download page
+              </a>
+              <p className="mt-2">
+                Choose the option to pick what you want, tick <b className="font-medium text-ink">Connections</b>, and request the archive.
+              </p>
+            </Step>
+            <Step n={2} title="Download it when LinkedIn emails you">
+              <p>Usually within about ten minutes. Keep the .zip as it comes.</p>
+            </Step>
+            <Step n={3} title="Bring it in here">
+              <Button variant="primary" busy={busy} icon={<Upload size={15} />} onClick={choose}>
+                Import connections
+              </Button>
+              <p className="mt-2">The .zip, or the Connections.csv inside it. It’s read on this browser and sent nowhere.</p>
+            </Step>
+          </ol>
+          <p className="mt-4 text-xs leading-relaxed text-slate-500">
+            Why not just sign in? LinkedIn gives your connections only to partner companies it approves, and bans extensions that read them off its pages, which can get an account
+            restricted. Its own download is the safe way.
+          </p>
+        </div>
       )}
       {error && (
         <div className="mt-3">
           <Notice tone="red">{error}</Notice>
         </div>
       )}
+      {connections && <BrowseConnections items={connections.items} />}
+    </Card>
+  );
+}
+
+const PEOPLE = 20;
+
+/** The imported connections, to search by name, company or job title. */
+function BrowseConnections({ items }: { items: Connection[] }) {
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(PEOPLE);
+  const top = useMemo(() => {
+    const groups = new Map<string, { name: string; n: number }>();
+    for (const c of items) {
+      const key = normalizeCompany(c.company);
+      if (!key) continue;
+      const group = groups.get(key);
+      if (group) group.n++;
+      else groups.set(key, { name: c.company.trim(), n: 1 });
+    }
+    return [...groups.values()].filter((g) => g.n > 1).sort((a, b) => b.n - a.n).slice(0, 8);
+  }, [items]);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = useMemo(
+    () => (words.length ? items.filter((c) => words.every((w) => `${fullName(c)} ${c.company} ${c.position}`.toLowerCase().includes(w))) : items),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, query],
+  );
+  const search = (text: string) => {
+    setQuery(text);
+    setLimit(PEOPLE);
+  };
+  return (
+    <div className="mt-4 border-t border-slate-100 pt-4" data-testid="browse-connections">
+      <div className="relative">
+        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input
+          type="search"
+          aria-label="Search your connections"
+          placeholder="Search by name, company or job title"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          className="block w-full rounded-lg border-0 bg-white py-2 pl-9 pr-3 text-sm shadow-sm outline-none ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600"
+        />
+      </div>
+      {!words.length && top.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-500">
+          <span>Where you know the most people:</span>
+          {top.map((g) => (
+            <button key={g.name} type="button" onClick={() => search(g.name)} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200">
+              {g.name} <span className="text-slate-500">{g.n}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-3">
+        <p className="text-xs text-slate-500" role="status">
+          {found.length === 0 ? 'No one matches.' : `${found.length.toLocaleString()} ${found.length === 1 ? 'person' : 'people'}`}
+        </p>
+        <ul className="mt-1 divide-y divide-slate-100">
+          {found.slice(0, limit).map((c, i) => (
+            <li key={`${c.url}-${i}`} className="flex items-center justify-between gap-3 py-2 text-[13px]" data-testid="connection">
+              <div className="min-w-0">
+                <p className="truncate font-medium text-ink">{fullName(c)}</p>
+                <p className="truncate text-xs text-slate-500">{[c.position, c.company].filter(Boolean).join(' at ') || 'No job listed'}</p>
+              </div>
+              {c.url && (
+                <a className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-ink" href={c.url} target="_blank" rel="noreferrer" aria-label={`Open ${fullName(c)}’s LinkedIn`}>
+                  <ExternalLink size={15} />
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+        {found.length > limit && (
+          <Button size="sm" variant="ghost" onClick={() => setLimit(limit + PEOPLE * 2)}>
+            Show more
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────────── Positions you can ask about ─────────────────────────────
+
+const askFor = (c: Connection, relationship = 'Connected on LinkedIn'): Ask => ({
+  name: fullName(c),
+  firstName: c.firstName,
+  position: c.position,
+  url: c.url,
+  email: c.email,
+  relationship,
+});
+
+/** Every open application at a company where the user knows someone, with the best person to ask. */
+function CanAskCard({ jobs, connections, referrals, profile, onJob }: { jobs: Job[]; connections: Connections; referrals: Referral[]; profile: Profile; onJob: (id: string) => void }) {
+  const [asking, setAsking] = useState<{ ask: Ask; job: Job } | null>(null);
+  const [all, setAll] = useState(false);
+  const peopleAt = useMemo(() => indexConnections(connections.items), [connections]);
+  const open = useMemo(() => jobs.filter((j) => !isClosed(j.status)), [jobs]);
+  const rows = useMemo(
+    () =>
+      open
+        .map((job) => ({ job, people: rankForRole(peopleAt(job.company), job.title), saved: referralsAt(job.company, referrals).sort(byProgress)[0] ?? null }))
+        .filter((r) => r.people.length > 0)
+        // Jobs with no one asked yet come first: those are the ones to act on.
+        .sort((a, b) => Number(!!a.saved && a.saved.status !== 'to-ask') - Number(!!b.saved && b.saved.status !== 'to-ask')),
+    [open, peopleAt, referrals],
+  );
+  if (open.length === 0) return null;
+  return (
+    <Card title="Positions you can ask about" description="Your open applications at companies where you know someone, with the best person to ask at each.">
+      {rows.length === 0 ? (
+        <p className="text-[13px] text-slate-600" data-testid="no-positions">
+          None of your {open.length} open {open.length === 1 ? 'application is' : 'applications are'} at a company where you know someone. The LinkedIn searches below can find a classmate or a recruiter there.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {rows.slice(0, all ? undefined : 8).map(({ job, people, saved }) => {
+            const best = people[0]!;
+            return (
+              <li key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5 ring-1 ring-slate-200/70" data-testid="position">
+                <div className="min-w-0 flex-1 text-[13px]">
+                  <p className="font-medium text-ink">
+                    {job.title || 'Untitled job'} <span className="font-normal text-slate-500">at {job.company}</span>
+                  </p>
+                  {saved && saved.status !== 'to-ask' ? (
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-slate-600">
+                      {saved.name} <Badge tone={statusOf(saved.status).tone}>{statusOf(saved.status).label}</Badge>
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-slate-600">
+                      Ask <b className="font-medium text-ink">{fullName(best.connection)}</b>
+                      {best.connection.position && `, ${best.connection.position}`}. <span className="text-slate-500">{best.reason}.</span>
+                    </p>
+                  )}
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  {people.length > 1 && (
+                    <Button size="sm" variant="ghost" onClick={() => onJob(job.id)}>
+                      See all {people.length}
+                    </Button>
+                  )}
+                  {(!saved || saved.status === 'to-ask') && (
+                    <Button size="sm" variant="primary" aria-label={`Ask ${fullName(best.connection)} about ${job.title || job.company}`} onClick={() => setAsking({ job, ask: askFor(best.connection) })}>
+                      Ask
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!all && rows.length > 8 && (
+        <Button size="sm" variant="ghost" className="mt-2" onClick={() => setAll(true)}>
+          Show all {rows.length}
+        </Button>
+      )}
+      {asking && <Composer ask={asking.ask} job={asking.job} profile={profile} onClose={() => setAsking(null)} />}
     </Card>
   );
 }
@@ -164,7 +359,7 @@ function Composer({ ask, job, profile, onClose }: { ask: Ask; job: Job; profile:
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const client = settings ? clientFor(settings.ai) : null;
+  const client = settings ? readyClient(settings.ai) : null;
   const resume = (resumes ?? []).map((r) => r.data).sort((a, b) => Number(b.isDefault) - Number(a.isDefault))[0];
   const highlights = useMemo(() => {
     const doc = resume ? (resume.doc ?? parseResumeText(resume.text)) : null;
@@ -246,7 +441,7 @@ function Composer({ ask, job, profile, onClose }: { ask: Ask; job: Job; profile:
             {handoff ? 'Hide Claude' : 'Use Claude'}
           </Button>
         </div>
-        {!client && <p className="text-xs text-slate-500">Set up a model on the AI page to have one write the message for free, on your computer.</p>}
+        {!client && <p className="text-xs text-slate-500">Set up a model on the AI page, free, to have one write the message.</p>}
         {handoff && (
           <Handoff
             request={`${messagePrompt(input).system}\n\n---\n\n${messagePrompt(input).user}\n\n---\n\nReply with only the message.`}
@@ -318,7 +513,7 @@ function FindCard({ jobs, job, onJob, connections, referrals, profile }: {
   const [error, setError] = useState('');
   const [ask, setAsk] = useState<Ask | null>(null);
 
-  const client = settings ? clientFor(settings.ai) : null;
+  const client = settings ? readyClient(settings.ai) : null;
   const company = job?.company ?? '';
   const people = useMemo(() => (job && connections ? connectionsAt(company, connections.items) : []), [job, company, connections]);
   const ranked = useMemo<Ranked[]>(() => {
@@ -351,15 +546,6 @@ function FindCard({ jobs, job, onJob, connections, referrals, profile }: {
     }
   };
 
-  const askFor = (c: Connection, relationship = 'Connected on LinkedIn'): Ask => ({
-    name: fullName(c),
-    firstName: c.firstName,
-    position: c.position,
-    url: c.url,
-    email: c.email,
-    relationship,
-  });
-
   return (
     <Card title="Find someone to refer you" description="Pick a job you’re applying for: SmartSubmit lists the people you know there, the best placed to refer you first.">
       {jobs.length === 0 ? (
@@ -389,7 +575,7 @@ function FindCard({ jobs, job, onJob, connections, referrals, profile }: {
               )}
 
               {!connections ? (
-                <Notice>Import your LinkedIn connections above to see who you know at {company || 'this company'}.</Notice>
+                <Notice>Connect LinkedIn above to see who you know at {company || 'this company'}.</Notice>
               ) : people.length === 0 ? (
                 <div className="space-y-2" data-testid="no-connections">
                   <p className="text-[13px] text-slate-600">None of your connections work at {company || 'this company'}. These LinkedIn searches can find someone; they open in a new tab.</p>
@@ -740,7 +926,7 @@ export function ReferralsPage({ jobId, navigate }: { jobId?: string; navigate: (
   const referralRecords = useCollection('referrals');
   const jobRecords = useCollection('jobs');
   const profile = useProfile();
-  // Opened for a job (from the panel, or a tracked application): go to finding someone there.
+  // Opened for a job (from the panel, a tracked application, or the list of positions): go to finding someone there.
   const finder = useRef<HTMLDivElement>(null);
   const loaded = connections !== undefined && !!referralRecords && !!jobRecords && !!profile;
   useEffect(() => {
@@ -750,7 +936,7 @@ export function ReferralsPage({ jobId, navigate }: { jobId?: string; navigate: (
   if (connections === undefined || !referralRecords || !jobRecords || !profile) return <Spinner className="h-6 w-6 text-slate-400" />;
   const jobs = jobRecords.map((r) => r.data).sort((a, b) => b.capturedAt - a.capturedAt);
   const referrals = referralRecords.map((r) => r.data);
-  const job = jobs.find((j) => j.id === jobId) ?? jobs[0] ?? null;
+  const job = jobs.find((j) => j.id === jobId) ?? jobs.find((j) => !isClosed(j.status)) ?? jobs[0] ?? null;
 
   return (
     <>
@@ -761,6 +947,7 @@ export function ReferralsPage({ jobId, navigate }: { jobId?: string; navigate: (
       <div className="space-y-6">
         <WhoToPut referrals={referrals} jobs={jobs} />
         <ConnectionsCard connections={connections} />
+        {connections && <CanAskCard jobs={jobs} connections={connections} referrals={referrals} profile={profile} onJob={(id) => navigate(`/referrals/${id}`)} />}
         <div ref={finder} className="scroll-mt-6">
           <FindCard jobs={jobs} job={job} onJob={(id) => navigate(`/referrals/${id}`)} connections={connections} referrals={referrals} profile={profile} />
         </div>

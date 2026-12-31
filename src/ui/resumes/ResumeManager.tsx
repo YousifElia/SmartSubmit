@@ -38,6 +38,8 @@ async function addResume(input: {
   text: string;
   source?: Resume['source'];
   file?: { name: string; mime: string; size: number; base64: string };
+  /** The LaTeX it was read from. */
+  tex?: string;
 }): Promise<Resume> {
   const existing = await db.list('resumes');
   const doc = parseResumeText(input.text);
@@ -50,6 +52,7 @@ async function addResume(input: {
     text: input.text,
     doc: looksStructured(doc) ? doc : null,
     file: input.file && fileId ? { id: fileId, name: input.file.name, mime: input.file.mime, size: input.file.size } : null,
+    ...(input.tex ? { tex: input.tex } : {}),
     createdAt: Date.now(),
   };
   const mutations: db.Mutation[] = [{ op: 'put', collection: 'resumes', id: resume.id, data: resume }];
@@ -102,7 +105,7 @@ function PasteDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (resu
               setBusy(true);
               // LaTeX source pasted in is read for what it prints.
               const latex = looksLikeLatex(text);
-              onAdded(await addResume({ name, text: latex ? latexToText(text) : text, source: latex ? 'latex' : 'paste' }));
+              onAdded(await addResume({ name, text: latex ? latexToText(text) : text, source: latex ? 'latex' : 'paste', tex: latex ? text : undefined }));
               onClose();
             }}
           >
@@ -165,6 +168,7 @@ export function ResumeManager({ compact, onEdit }: { compact?: boolean; onEdit?:
           text: read.text,
           source: latex ? 'latex' : undefined,
           file: keepFile ? read : undefined,
+          tex: read.tex,
         }),
       );
     } catch (e) {

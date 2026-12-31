@@ -1,6 +1,7 @@
 /**
- * Clients for local AI servers: Ollama, and anything that speaks the
- * OpenAI chat API (LM Studio, llama.cpp, Jan, vLLM).
+ * Clients for AI models: Ollama, and anything that speaks the OpenAI chat
+ * API, on this computer (LM Studio, llama.cpp, Jan, vLLM) or online (Google
+ * Gemini, OpenRouter and others). The Claude API has its own (see claude.ts).
  *
  * They run in extension pages and the background script, never in web pages:
  * those have the host permission to reach the server, and the server sees a
@@ -8,18 +9,12 @@
  */
 import { maySend } from '../consent';
 import type { Settings } from '../types';
+import { aiReady } from './catalog';
+import { claudeClient } from './claude';
+import { AiError } from './error';
 import type { Prompt } from './prompts';
 
-export type AiErrorKind = 'origin' | 'unreachable' | 'model' | 'server' | 'cancelled' | 'empty' | 'consent';
-
-export class AiError extends Error {
-  constructor(
-    readonly kind: AiErrorKind,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { AiError, type AiErrorKind } from './error';
 
 export interface ChatOptions {
   prompt: Prompt;
@@ -44,11 +39,15 @@ function trimSlash(url: string): string {
   return url.trim().replace(/\/+$/, '');
 }
 
+/** In Firefox, stop unless the person has allowed data to be sent off the device. */
+async function checkConsent(origin: string): Promise<void> {
+  if (await maySend()) return;
+  throw new AiError('consent', `Firefox hasn’t allowed SmartSubmit to send data to ${origin}. Press “Check connection” in AI settings to allow it.`);
+}
+
 async function request(url: string, init: RequestInit, label: string): Promise<Response> {
   // A model on another machine receives the resume and the job's text.
-  if (!isLocal(url) && !(await maySend())) {
-    throw new AiError('consent', `Firefox hasn’t allowed SmartSubmit to send data to ${new URL(url).origin}. Press “Check connection” in AI settings to allow it.`);
-  }
+  if (!isLocal(url)) await checkConsent(new URL(url).origin);
   try {
     return await fetch(url, init);
   } catch (error) {
@@ -190,17 +189,44 @@ export function compatBase(url: string): string {
   }
 }
 
-export function compatClient(baseUrl: string, apiKey: string, model: string): AiClient {
+/** What an error reply says, however the service words it. */
+function errorText(body: string): string {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const first = (Array.isArray(parsed) ? parsed[0] : parsed) as { error?: { message?: string } | string; message?: string } | undefined;
+    const error = first?.error;
+    return (typeof error === 'string' ? error : error?.message) ?? first?.message ?? body;
+  } catch {
+    return body;
+  }
+}
+
+export interface CompatOptions {
+  /** What to call it in messages. */
+  label?: string;
+  /** Leave the temperature to the model: some hosted models do worse, or refuse, when it is set. */
+  ownTemperature?: boolean;
+}
+
+export function compatClient(baseUrl: string, apiKey: string, model: string, options: CompatOptions = {}): AiClient {
   const base = compatBase(baseUrl);
-  const label = 'the AI server';
+  const label = options.label ?? 'the AI server';
+  const Label = label.charAt(0).toUpperCase() + label.slice(1);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
 
   const fail = async (response: Response): Promise<never> => {
-    const body = await response.text().catch(() => '');
-    if (response.status === 401 || response.status === 403) throw new AiError('server', 'The AI server rejected the API key.');
-    if (response.status === 404 && /model/i.test(body)) throw new AiError('model', `The model “${model}” isn’t available on the server.`);
-    throw new AiError('server', `The AI server replied with an error (${response.status}): ${body.slice(0, 200)}`);
+    const message = errorText(await response.text().catch(() => '')).trim();
+    if (response.status === 401 || response.status === 403 || /api key/i.test(message)) {
+      throw new AiError('key', `${Label} didn’t accept the API key.${message ? ` It said: ${message.slice(0, 200)}` : ''}`);
+    }
+    if (response.status === 429) {
+      throw new AiError('limit', `You’ve reached ${label}’s limit for now. Free models allow a few requests a minute and a set number a day: wait a little, or pick another model.`);
+    }
+    if (response.status === 402) throw new AiError('limit', `${Label} says this model needs credit on your account. Pick a free model instead.`);
+    if (response.status === 404 && /model/i.test(message)) throw new AiError('model', `The model “${model}” isn’t available from ${label}. ${message.slice(0, 200)}`);
+    if (response.status === 503) throw new AiError('server', `${Label} is busy right now. Try again in a minute, or pick another model.`);
+    throw new AiError('server', `${Label} replied with an error (${response.status}): ${message.slice(0, 200)}`);
   };
 
   const send = (body: Record<string, unknown>, signal?: AbortSignal) =>
@@ -220,7 +246,7 @@ export function compatClient(baseUrl: string, apiKey: string, model: string): Ai
       const body: Record<string, unknown> = {
         model,
         stream: true,
-        temperature: prompt.reply === 'json' ? 0.2 : 0.6,
+        ...(options.ownTemperature ? {} : { temperature: prompt.reply === 'json' ? 0.2 : 0.6 }),
         messages: [
           { role: 'system', content: prompt.system },
           { role: 'user', content: prompt.user },
@@ -238,11 +264,10 @@ export function compatClient(baseUrl: string, apiKey: string, model: string): Ai
         if (response.ok || i === formats.length - 1) break;
         // A server that doesn't know this format says so with a 400 or 422,
         // or, like llama-cpp-python, a 500 naming response_format.
-        const refused =
-          response.status === 400 ||
-          response.status === 422 ||
-          (response.status === 500 && /response_format/i.test(await response.clone().text().catch(() => '')));
-        if (!refused) break;
+        const said = await response.clone().text().catch(() => '');
+        const refused = response.status === 400 || response.status === 422 || (response.status === 500 && /response_format/i.test(said));
+        // A bad key is a 400 at some services: asking again won't help.
+        if (!refused || /api key/i.test(said)) break;
         await response.body?.cancel().catch(() => undefined);
       }
       if (!response!.ok) await fail(response!);
@@ -272,9 +297,31 @@ export function compatClient(baseUrl: string, apiKey: string, model: string): Ai
 
 /** The client for the user's AI settings, or null when none is set up. */
 export function clientFor(ai: Settings['ai']): AiClient | null {
-  if (ai.provider === 'ollama') return ollamaClient(ai.ollamaUrl, ai.ollamaModel);
-  if (ai.provider === 'openai-compat') return compatClient(ai.compatUrl, ai.compatKey, ai.compatModel);
-  return null;
+  switch (ai.provider) {
+    case 'ollama':
+      return ollamaClient(ai.ollamaUrl, ai.ollamaModel);
+    case 'openai-compat':
+      return compatClient(ai.compatUrl, ai.compatKey, ai.compatModel);
+    case 'gemini':
+      return compatClient('https://generativelanguage.googleapis.com/v1beta/openai', ai.geminiKey, ai.geminiModel, { label: 'Google Gemini', ownTemperature: true });
+    case 'openrouter':
+      return compatClient('https://openrouter.ai/api/v1', ai.openrouterKey, ai.openrouterModel, { label: 'OpenRouter', ownTemperature: true });
+    case 'claude':
+      return claudeClient(ai.claudeKey, ai.claudeModel, () => checkConsent('https://api.anthropic.com'));
+    default:
+      return null;
+  }
+}
+
+/** The client, or null when no model is set up and ready to ask. */
+export const readyClient = (ai: Settings['ai']): AiClient | null => (aiReady(ai) ? clientFor(ai) : null);
+
+/** Whether what is asked of this model leaves the computer. */
+export function isOnline(ai: Settings['ai']): boolean {
+  if (ai.provider === 'none') return false;
+  if (ai.provider === 'ollama') return !isLocal(ai.ollamaUrl);
+  if (ai.provider === 'openai-compat') return !isLocal(ai.compatUrl);
+  return true;
 }
 
 /** Whether a URL points at this computer, which needs no extra permission. */

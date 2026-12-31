@@ -1,6 +1,6 @@
 # SmartSubmit
 
-A Chrome and Firefox extension that fills in job applications for you, remembers how you answered questions it hadn't seen before, keeps as many resumes as you like, and tailors a resume to a specific job with Claude or a model running on your own computer.
+A Chrome and Firefox extension that fills in job applications for you, remembers how you answered questions it hadn't seen before, keeps as many resumes as you like, checks your resume against each posting's keywords, and tailors it to the job with a free AI model, Claude, or a model running on your own computer.
 
 Your data stays in your browser. Sync between browsers is optional and end-to-end encrypted, through a server you control. SmartSubmit never submits an application for you.
 
@@ -13,16 +13,22 @@ Your data stays in your browser. Sync between browsers is optional and end-to-en
 - **Learning.** When you answer a question SmartSubmit didn't know, the panel offers to remember it. Next time the same question is filled for you; a similar one is filled and flagged for you to check. On forms that run over several steps, answers from earlier steps stay on offer.
 - **Tailoring.** On any application, press **Tailor** beside Attach in the panel to rewrite the attached resume around that job's keywords and qualifications, then attach the result in one click. (The Applications page has a fuller version, with an editor.) It works with:
   - **Claude**, by copy and paste: SmartSubmit prepares the prompt and opens claude.ai (or paste it into Claude in Chrome's side panel); you paste the reply back. No API key, no sign-in.
+  - **A free online model**, automatically, with your own free key from [Google AI Studio](https://aistudio.google.com/apikey) (Gemini) or [OpenRouter](https://openrouter.ai/settings/keys).
   - **A local model** through [Ollama](https://ollama.com) or any OpenAI-compatible server (LM Studio, llama.cpp, vLLM, Jan), automatically.
+  - **Any API you pay for**: the Claude API, or anything with an OpenAI-style API (OpenAI, Groq, Mistral and others).
+
+  Or no AI at all: tick the missing keywords you have, and SmartSubmit adds them to your skills.
 
   Tailoring works from the posting's keywords, which you see before it runs: what your resume shows of them comes first, in the posting's words (a resume that says "Postgres" says "PostgreSQL" for a posting that does). Either way you review every change, and which keywords it gained or lost, before a PDF is built. Tailoring may reorder, rephrase and trim what is in your resume. Anything the job asks for that your resume doesn't show is listed as a gap, never written in; a check removes invented employers, titles, skills and numbers.
+- **Keywords and rating.** For every posting, SmartSubmit compares its keywords with the resume you're using: what it shows, what it's missing (required first), and a rating out of 100 with what to fix first. The rating looks at the job's keywords, results with numbers, how bullets open, sections and dates, contact details, length and wording. It is SmartSubmit's own, worked out on your computer; employers don't see or use it.
+- **LaTeX.** Take any resume or tailored version as LaTeX, to copy or download. If you give SmartSubmit your own `.tex` file, the new keywords and reworded bullets go into it and the rest of the file stays as you wrote it; anything it can't place is listed for you to do by hand. Otherwise you get a one-column template that compiles with pdfLaTeX.
 - **Job tools.** A keyword match score for each job, a PDF copy of the posting, and an application tracker with CSV export. Mark each application as it moves along: applied, OA, recruiter screen, 1st to 4th interview, offer received, then accepted or declined, or rejected, no answer or withdrawn. An OA and a recruiter screen can come in either order, and both are kept. SmartSubmit notes the date of each step, and of how it ended, and you can change any of them in the job's details when it happened on another day.
 - **Where your applications went.** A Sankey diagram at the top of the Applications page follows every application from applying, through the OA, the recruiter screen and each interview round, to an offer, and shows where each one stopped: rejected, no answer or withdrawn. Point at a step or a band for its numbers, or switch to a table of the same figures. An application with no reply yet shows as waiting, and counts as no answer once it has waited four weeks (choose two weeks to twelve, or only when you mark it). "Hide unanswered" leaves out the applications that never heard back, so the steps after them get the room. Click a step, a band or a table row to list exactly those applications below, such as the ones rejected after the OA. Look at all of them, or only those sent in the last 30 days, the last 3, 6 or 12 months, this recruiting season (since August 1st) or since a day you pick. "Save image" downloads a picture of the chart to share: it shows the steps and counts, never a company or a job.
 - **What works, and how long it takes.** Below the chart, see how far your applications got side by side: with a referral or without, with each resume or a tailored one, by job site, or by match score. Each group shows how many got an OA, an interview and an offer, and clicking one lists its applications. Next to it are the typical days to a first reply, from the 1st interview to an offer, and from applying to an offer, worked out from the dates of each step.
 - **Reminders.** Turn them on in Settings and SmartSubmit reminds you, with a notification from your browser, to follow up on an application that has had no reply for a week (or 5 to 21 days), and the day before an interview, recruiter screen or OA you've put a day ahead for in its details. Each comes once, never at night (only from 8 in the morning to 9 at night), and clicking it opens the application. They come from the browser you turn them on in, while it's open; nothing is sent anywhere.
 - **Updates from email.** Open an email about an application in Gmail, Outlook or Yahoo Mail, click SmartSubmit's toolbar button and choose **Update from this email**. SmartSubmit reads that one message on your computer, works out which application it's about and what it says (a rejection, an online assessment, a recruiter screen, an interview, an offer, or that your application arrived), and suggests the change, with the interview's day and time when it gives one, so a reminder comes the day before. You see the sentence it went by, and you can pick another application, status or day. Nothing changes until you press **Update application**. For a mail app outside the browser, paste the email into **Update from an email** on the Applications page. It never reads your inbox by itself, and keeps nothing of the email. It reads English emails.
 - **Job lists on GitHub.** Follow the lists of openings people keep on GitHub (SimplifyJobs' internship and new-grad lists, and others laid out the same way): paste the repository, or a link to the file or folder with the list. SmartSubmit checks every hour unless you choose otherwise (from every 15 minutes to once a day), shows what's new since you last looked, and keeps a count on its toolbar button. Narrow each list by role, place and words to leave out, and hide roles that need U.S. citizenship or won't sponsor a visa. Notifications for new jobs are there if you want them. Track a posting in one click and it joins your applications.
-- **Referrals.** Import the copy of your LinkedIn connections that LinkedIn gives you, and for each job SmartSubmit lists the people you know at that company, the best placed to refer you first. A model on your computer can weigh their job titles against the posting and write the request (it sees job titles, never names); a plain template works without one. When you know nobody there, it offers LinkedIn searches to open yourself. Everyone you ask, at every company, is kept on a list with where it stands.
+- **Referrals.** Connect LinkedIn by importing the copy of your connections that LinkedIn gives you (LinkedIn has no sign-in that shares them, and forbids extensions that read them off its pages). Search everyone you know, see which of your open applications you can ask someone about, and for each job the people you know at that company, the best placed to refer you first. Job lists and applications show how many people you know there too. Your model can weigh their job titles against the posting and write the request (it sees job titles, never names); a plain template works without one. When you know nobody there, it offers LinkedIn searches to open yourself. Everyone you ask, at every company, is kept on a list with where it stands.
 - **Who to put, by company.** The Referrals page shows who to name at each company, and looks it up as you type a company's name, however it's written ("Acme Robotics, Inc." finds "Acme Robotics"). When an application asks who referred you, SmartSubmit fills in that person and their email, and answers "Were you referred?" and "How did you hear about us?" to match. Someone is named only once you've marked them as having agreed to refer you, or having done it.
 - **Sync.** Optional. An account on your own [Supabase](https://supabase.com) project keeps everything: about you, links, education, experience, skills and languages, your resumes and their files, every application, saved answers, tailored resumes, referrals, the job lists you follow and your job site sign-in. Sign in on any browser and it all comes back; the Sync page lists what the account holds. Everything is encrypted in the browser first.
 
@@ -72,9 +78,22 @@ Release versions of Firefox only install extensions signed by Mozilla. Until Sma
 - To try it: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `manifest.json` inside the unzipped `smartsubmit-<version>-firefox.zip`. It stays until Firefox restarts.
 - To keep it: use Firefox Developer Edition or Nightly with `xpinstall.signatures.required` set to `false` in `about:config`, or sign your own copy with [`web-ext sign`](https://extensionworkshop.com/documentation/develop/web-ext-command-reference/#web-ext-sign).
 
-Firefox asks for your permission before SmartSubmit sends any of your data off your computer. That only happens if you turn on sync, or point AI at a model on another machine.
+Firefox asks for your permission before SmartSubmit sends any of your data off your computer. That only happens if you turn on sync, or set up an online AI model.
 
-## Using a local model
+## Choosing a model
+
+| | Cost | What it takes |
+| --- | --- | --- |
+| Google Gemini | Free tier | A key from [Google AI Studio](https://aistudio.google.com/apikey), no card. On the free tier Google uses what is sent to improve its products, and people may read it. For adults only; Google's [terms](https://ai.google.dev/gemini-api/terms) have separate rules for the EEA, Switzerland and the UK |
+| OpenRouter | Free models, about 50 requests a day | A key from [OpenRouter](https://openrouter.ai/settings/keys). Free models may keep what they are sent |
+| Ollama | Free, private | About 8 GB of memory; steps below |
+| Claude, copy and paste | Your claude.ai plan, free or Pro | Nothing to set up |
+| Claude API | Billed per use | A key from the [Claude Console](https://platform.claude.com). A Claude Pro plan doesn't include it, and Anthropic doesn't let other apps sign in with one |
+| Another API | Depends | Its address and a key |
+
+Online models get the posting and your resume's sections, without your name, email, phone or links. Keys stay on the device: they are never synced or put in a backup.
+
+### A model on your computer
 
 The AI page in SmartSubmit walks through this step by step, with the exact commands for macOS, Windows and Linux. In short: install [Ollama](https://ollama.com/download), download a model (`ollama pull qwen2.5:7b`, or `llama3.2:3b` on a computer with 8 GB of memory or less), allow SmartSubmit as below, and choose the model on the AI page.
 
@@ -114,7 +133,7 @@ Supabase's security advisor flags `public.delete_account()` because it runs with
 
 ## Privacy
 
-See [PRIVACY.md](PRIVACY.md). In short: everything stays in your browser unless you turn on sync (encrypted, to your own server) or use a model on another machine. There is no analytics, no tracking, and no server run by SmartSubmit.
+See [PRIVACY.md](PRIVACY.md). In short: everything stays in your browser unless you turn on sync (encrypted, to your own server) or set up an online AI model. There is no analytics, no tracking, and no server run by SmartSubmit.
 
 ## Building from source
 

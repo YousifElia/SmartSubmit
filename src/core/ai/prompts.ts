@@ -57,19 +57,41 @@ export interface TailorKeywords {
   matched: string[];
   /** The posting's keywords the resume doesn't show. */
   missing: string[];
+  /** Of the missing ones, those the person says they really have. */
+  confirmed?: string[];
   /** Keywords the resume has under another name than the posting uses. */
   wording?: { posting: string; resume: string }[];
 }
 
+/** A resume as a model gets it: everything but the contact details, which it has no use for. */
+function withoutBasics(resume: ResumeDoc): Omit<ResumeDoc, 'basics'> {
+  const { basics: _basics, ...rest } = resume;
+  return rest;
+}
+
+/** Text with the email addresses and phone numbers taken out, for a request that leaves the computer. */
+export function withoutContacts(text: string): string {
+  return text
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]')
+    .replace(/(?<![\w/.-])\+?\(?\d{1,4}\)?[\s.-]?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\w)|(?<![\w/.-])\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}(?!\w)/g, '[phone]');
+}
+
 export function tailorPrompt(input: { resume: ResumeDoc; job: JobForPrompt; strength: TailorStrength; keywords: TailorKeywords }): Prompt {
+  const confirmed = input.keywords.confirmed ?? [];
+  const missing = input.keywords.missing.filter((k) => !confirmed.includes(k));
   const system = `You are an expert resume editor. You help a job seeker tailor their resume to one job posting. You edit; you never invent.
 
 Rules you must follow. Breaking any of them makes the resume dishonest and unusable:
 1. Use only facts that appear in the original resume. Do not add employers, job titles, dates, schools, degrees, certifications, awards, projects, tools, technologies, skills, responsibilities, results or numbers that the original does not contain.
 2. Keep every company name, job title, school, degree, location and date exactly as written in the original.
 3. Keep every number exactly as written. Never estimate or add a metric.
-4. Keep the contact details (name, email, phone, location, links) unchanged.
-5. Skills: you may reorder, regroup and remove skills, but list only skills the original resume shows.
+4. The contact details have been left out on purpose. Do not ask for them or make any up.
+5. Skills: you may reorder, regroup and remove skills, but list only skills the original resume shows${confirmed.length ? ', or that the candidate confirmed' : ''}.${
+    confirmed.length
+      ? `
+   The candidate confirmed having these, though the resume does not mention them: ${confirmed.join(', ')}. Add every one of them to the skills section, in the group it fits best. You may name them in the summary as skills. Do not say or imply that they were used in any particular role or project: the resume does not say so.`
+      : ''
+  }
 6. When the posting asks for something the resume does not show, do not add it. Put it in "gaps" instead.
 
 What you may do:
@@ -97,11 +119,11 @@ The resume's "order" lists its sections in display order using: summary, educati
 <keywords>
 The posting's keywords, most important first.
 Already in the resume: ${input.keywords.matched.join(', ') || 'none found'}
-${wording.length ? `In the resume under another name (use the posting's name): ${wording.join(', ')}\n` : ''}Asked for but not in the resume (do not add these unless the resume already supports them): ${input.keywords.missing.join(', ') || 'none'}
+${wording.length ? `In the resume under another name (use the posting's name): ${wording.join(', ')}\n` : ''}Asked for but not in the resume (do not add these unless the resume already supports them): ${missing.join(', ') || 'none'}${confirmed.length ? `\nConfirmed by the candidate (add these to the skills): ${confirmed.join(', ')}` : ''}
 </keywords>
 
 <original_resume>
-${JSON.stringify(input.resume)}
+${JSON.stringify(withoutBasics(input.resume))}
 </original_resume>`;
 
   return { system, user, reply: 'json' };

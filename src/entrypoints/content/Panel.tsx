@@ -1,11 +1,11 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Check, ClipboardCopy, Cpu, ExternalLink, FileDown, LoaderCircle, MessageSquareQuote, Minus, Send, Sparkles, UsersRound, Wand2, X } from 'lucide-react';
+import { Check, ClipboardCopy, Cpu, ExternalLink, FileDown, LoaderCircle, MessageSquareQuote, Minus, Plus, Send, Sparkles, UsersRound, Wand2, X } from 'lucide-react';
 import type { TailorResult, TailorStrength } from '@/core/messages';
 import type { ReferralStatus } from '@/core/types';
 import type { Candidate, FieldResult } from '@/core/autofill/engine';
 import { isApplied, statusLabel } from '@/core/jobs/status';
 import { SITE_NAMES } from '@/core/sites';
-import type { Controller, Draft, PanelState } from './controller';
+import { havingOf, type Controller, type Draft, type PanelState } from './controller';
 
 function Mark({ size = 26 }: { size?: number }) {
   return (
@@ -130,11 +130,13 @@ function JobCard({ state, controller }: { state: PanelState; controller: Control
         <details className="match">
           <summary>
             <span className={`score ${tone}`}>{match.score}%</span>
-            <span>keyword match with this resume</span>
+            <span>
+              keyword match with this resume{match.missing.length > 0 ? <b className="missing-count"> · {match.missing.length} missing</b> : null}
+            </span>
           </summary>
           {match.missing.length > 0 ? (
             <p className="kw">
-              <b>Not in your resume:</b> {match.missing.map((k) => k.name).join(', ')}
+              <b>Missing from this resume:</b> {match.missing.map((k) => k.name).join(', ')}
             </p>
           ) : null}
           {match.matched.length > 0 ? (
@@ -142,7 +144,19 @@ function JobCard({ state, controller }: { state: PanelState; controller: Control
               <b>Found:</b> {match.matched.map((k) => k.name).join(', ')}
             </p>
           ) : null}
-          <p className="kw muted">Only add a missing skill if you really have it.</p>
+          {match.rating ? (
+            <div className="kw" data-testid="panel-rating">
+              <b>Resume rating for this job:</b> {match.rating.score} out of 100, {match.rating.label.toLowerCase()}
+              {match.rating.top.length > 0 ? (
+                <ul className="tips">
+                  {match.rating.top.map((tip) => (
+                    <li key={tip}>{tip}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+          <p className="kw muted">Have some of the missing ones? Press Tailor below to add them.</p>
         </details>
       ) : capture.blocks.length === 0 ? (
         <p className="job-meta">The description couldn’t be read from this page.</p>
@@ -200,30 +214,24 @@ const STRENGTHS: { value: TailorStrength; label: string; hint: string }[] = [
 
 const tone = (score: number) => (score >= 70 ? 'green' : score >= 45 ? 'amber' : 'red');
 
-/** How to set tailoring up: nothing for Claude; four steps for a model on this computer. */
+/** How to set tailoring up: a free key, nothing for Claude, or a model on this computer. */
 function TailorHelp({ controller, open }: { controller: Controller; open?: boolean }) {
   return (
     <details className="tailor-help" open={open}>
       <summary>How to set it up</summary>
       <p>
-        <b>Claude.</b> Nothing to install. SmartSubmit writes the request (your resume, the posting and its keywords); you paste it into a new chat
-        on claude.ai, or into Claude in Chrome’s side panel, and copy the whole reply back here. It uses your Claude plan.
+        <b>A free key.</b> Automatic, in a few seconds. On SmartSubmit’s AI page, choose Google Gemini and paste a free key from Google AI Studio. Google may
+        use what is sent on a free key; SmartSubmit leaves out your name and contact details.
       </p>
       <p>
-        <b>A model on your computer.</b> Free and automatic, and nothing leaves your computer. Once:
+        <b>Claude.</b> Nothing to install, and no API credits: it uses your own claude.ai plan, free or Pro. SmartSubmit writes the request; you paste it into a
+        new chat on claude.ai, or into Claude in Chrome’s side panel, and copy the whole reply back here.
       </p>
-      <ol>
-        <li>Install Ollama from ollama.com.</li>
-        <li>
-          Download a model. In a terminal: <code>ollama pull qwen2.5:7b</code> (about 5 GB; 7B models or larger tailor noticeably better).
-        </li>
-        <li>
-          Let SmartSubmit use it: set <code>OLLAMA_ORIGINS</code> to <code>chrome-extension://*,moz-extension://*</code>, then restart Ollama.
-        </li>
-        <li>On SmartSubmit’s AI page, choose Ollama and the model. The page checks the connection.</li>
-      </ol>
+      <p>
+        <b>A model on your computer.</b> Free and private, with Ollama. The setup page has the steps.
+      </p>
       <button type="button" className="link" onClick={() => controller.openDashboard('/ai')}>
-        Open the setup page (exact commands for your computer)
+        Open the setup page
       </button>
     </details>
   );
@@ -238,6 +246,14 @@ function TailorReview({ result, busy, controller }: { result: TailorResult; busy
         <span className={`score ${tone(result.before)}`}>{result.before}%</span> → <span className={`score ${tone(result.after)}`}>{result.after}%</span>{' '}
         keyword match ({delta >= 0 ? `+${delta}` : delta})
       </p>
+      <p className="kw">
+        <b>Resume rating for this job:</b> {result.rating.before} → {result.rating.after} out of 100
+      </p>
+      {result.confirmed.length > 0 ? (
+        <p className="kw">
+          <b>Added, as you have them:</b> {result.confirmed.join(', ')}
+        </p>
+      ) : null}
       {result.gained.length > 0 ? (
         <p className="kw">
           <b>Now names:</b> {result.gained.join(', ')}
@@ -290,11 +306,12 @@ function TailorReview({ result, busy, controller }: { result: TailorResult; busy
   );
 }
 
-/** Beside Attach: tailor the chosen resume to this job, with Claude or the model on this computer. */
+/** Beside Attach: what the chosen resume is missing for this job, and tailoring it, with the model set up or Claude. */
 function TailorSection({ state, controller }: { state: PanelState; controller: Controller }) {
   const t = state.tailor;
   if (t.phase === 'closed') return null;
   const preview = t.preview;
+  const having = havingOf(t);
   return (
     <section className="tailor" aria-label="Tailor your resume" data-testid="panel-tailor">
       <header className="tailor-head">
@@ -314,13 +331,36 @@ function TailorSection({ state, controller }: { state: PanelState; controller: C
               </p>
               {preview.matched.length > 0 ? (
                 <p className="kw">
-                  <b>Brought forward:</b> {preview.matched.join(', ')}
+                  <b>Already in it:</b> {preview.matched.join(', ')}
                 </p>
               ) : null}
               {preview.missing.length > 0 ? (
-                <p className="kw">
-                  <b>Not in your resume (never added):</b> {preview.missing.join(', ')}
-                </p>
+                <div className="kw" data-testid="panel-missing">
+                  <b>Missing.</b> {preview.addable.length > 0 ? 'Tick the ones you really have to add them to your skills:' : preview.missing.join(', ')}
+                  {preview.addable.length > 0 ? (
+                    <div className="chips">
+                      {preview.addable.map((name) => {
+                        const on = having.includes(name);
+                        return (
+                          <button
+                            key={name}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={on}
+                            aria-label={`I have ${name}`}
+                            className={`chip${on ? ' on' : ''}`}
+                            onClick={() => void controller.toggleHave(name)}
+                          >
+                            {on ? <Check size={11} /> : <Plus size={11} />} {name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {preview.addable.length > 0 && preview.missing.length > preview.addable.length ? (
+                    <p className="hint">Show in your bullets: {preview.missing.filter((name) => !preview.addable.includes(name)).join(', ')}</p>
+                  ) : null}
+                </div>
               ) : null}
               <div className="segmented" role="radiogroup" aria-label="How much to change">
                 {STRENGTHS.map((s) => (
@@ -346,8 +386,14 @@ function TailorSection({ state, controller }: { state: PanelState; controller: C
                 <button type="button" className={`secondary${preview.model ? '' : ' strong'}`} onClick={() => controller.tailorWithClaude()}>
                   <MessageSquareQuote size={13} /> Tailor with Claude
                 </button>
+                {having.length > 0 ? (
+                  <button type="button" className="secondary" disabled={t.busy} onClick={() => void controller.addKeywords()}>
+                    <Plus size={13} /> Just add {having.length === 1 ? having[0] : `the ${having.length} keywords`}, no AI
+                  </button>
+                ) : null}
               </div>
-              {!preview.model ? <p className="hint">No model is set up on this computer yet: see below, or use Claude.</p> : null}
+              {preview.online ? <p className="hint">Sends this resume, without your name and contact details, and the posting to {preview.online}.</p> : null}
+              {!preview.model ? <p className="hint">No model is set up yet: see below for a free one, or use Claude.</p> : null}
             </>
           ) : !t.error ? (
             <p className="hint loading">
@@ -362,7 +408,7 @@ function TailorSection({ state, controller }: { state: PanelState; controller: C
         <div className="row" aria-live="polite">
           <LoaderCircle size={14} className="spin" />
           <span className="hint" style={{ flex: 1 }}>
-            Tailoring with {preview?.model ?? 'your model'}… a model on your computer can take a minute or two.
+            Tailoring with {preview?.model ?? 'your model'}… {preview?.online ? 'This usually takes under a minute.' : 'A model on your computer can take a minute or two.'}
           </span>
           <button type="button" className="link" onClick={() => controller.stopTailor()}>
             Stop

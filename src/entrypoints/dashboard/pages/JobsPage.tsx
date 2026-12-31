@@ -4,16 +4,19 @@ import { jobsToCsv } from '@/core/jobs/csv';
 import { applicationFlow, applications, pickedJobs, type FlowPick } from '@/core/jobs/flow';
 import { groupJobs, type GroupPick } from '@/core/jobs/insights';
 import { rangePhrase, rangeStart, withinRange } from '@/core/jobs/range';
-import type { MatchReport } from '@/core/jobs/keywords';
 import { isApplied, isClosed, JOB_STATUSES, ROUNDS, STATUS_GROUPS, statusLabel, stepsReached } from '@/core/jobs/status';
-import { send } from '@/core/messages';
+import { send, type JobMatch } from '@/core/messages';
+import { fullName } from '@/core/referrals/linkedin';
+import { rankForRole } from '@/core/referrals/match';
+import { ratingTone } from '@/core/resume/rating';
 import { SITE_NAMES, type SiteId } from '@/core/sites';
 import * as db from '@/core/storage/db';
 import type { Job, JobStatus, Resume, RichBlock, TailoredResume } from '@/core/types';
 import { downloadBase64, downloadText } from '@/ui/download';
 import { EmailDialog } from '@/ui/email/EmailDialog';
 import { Badge, Button, cx, EmptyState, Modal, Notice, PageHeader, SelectField, Spinner, TextArea, TextField } from '@/ui/kit';
-import { useCollection, useSettings } from '@/ui/hooks';
+import { useCollection, useConnections, usePeopleAt, useSettings } from '@/ui/hooks';
+import { Chips, MissingKeywords } from '@/ui/resumes/Keywords';
 import { ApplicationFlowCard, useChartSettings } from './ApplicationFlow';
 import { TimingCard, WhatWorksCard } from './Insights';
 
@@ -158,28 +161,39 @@ export function Description({ blocks }: { blocks: RichBlock[] }) {
   );
 }
 
-function MatchPanel({ job, resumes }: { job: Job; resumes: Resume[] }) {
-  const [resumeId, setResumeId] = useState(
-    (job.resumeRef?.kind === 'resume' ? job.resumeRef.id : '') || resumes.find((r) => r.isDefault)?.id || resumes[0]?.id || '',
-  );
-  const [report, setReport] = useState<MatchReport | null>(null);
+/** Whichever resume is in use for the job against its posting: tailored versions included. */
+function MatchPanel({ job, resumes, tailored, onTailor }: { job: Job; resumes: Resume[]; tailored: TailoredResume[]; onTailor: () => void }) {
+  const versions = tailored.filter((t) => t.jobId === job.id).sort((a, b) => b.createdAt - a.createdAt);
+  const options = [
+    ...versions.map((t) => ({
+      value: `tailored:${t.id}`,
+      label: `Tailored ${day(t.createdAt)}${job.resumeRef?.kind === 'tailored' && job.resumeRef.id === t.id ? ' (in use)' : ''}`,
+    })),
+    ...resumes.map((r) => ({ value: `resume:${r.id}`, label: `${r.name}${job.resumeRef?.kind === 'resume' && job.resumeRef.id === r.id ? ' (in use)' : ''}` })),
+  ];
+  const inUse = job.resumeRef ? `${job.resumeRef.kind}:${job.resumeRef.id}` : '';
+  const fallback = resumes.find((r) => r.isDefault) ?? resumes[0];
+  const [chosen, setChosen] = useState('');
+  const value = [chosen, inUse, fallback ? `resume:${fallback.id}` : ''].find((v) => options.some((o) => o.value === v)) ?? '';
+  const [report, setReport] = useState<JobMatch | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!resumeId || job.blocks.length === 0) return;
+    if (!value || job.blocks.length === 0) return;
     let alive = true;
     setError('');
-    send('job.match', { jobId: job.id, resume: { kind: 'resume', id: resumeId } }).then(
+    const at = value.indexOf(':');
+    send('job.match', { jobId: job.id, resume: { kind: value.slice(0, at) as 'resume' | 'tailored', id: value.slice(at + 1) } }).then(
       (r) => alive && setReport(r),
       (e: unknown) => alive && setError(e instanceof Error ? e.message : 'Could not compare.'),
     );
     return () => {
       alive = false;
     };
-  }, [job.id, job.blocks.length, resumeId]);
+  }, [job.id, job.blocks.length, value]);
 
   if (job.blocks.length === 0) return null;
-  if (resumes.length === 0) return <Notice>Add a resume to see how well it matches this job’s keywords.</Notice>;
+  if (options.length === 0) return <Notice>Add a resume to see how well it matches this job’s keywords.</Notice>;
 
   return (
     <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/70">
@@ -192,14 +206,14 @@ function MatchPanel({ job, resumes }: { job: Job; resumes: Resume[] }) {
           wrapClassName="w-56"
           aria-label="Resume to compare"
           placeholder={null}
-          value={resumeId}
-          onChange={setResumeId}
-          options={resumes.map((r) => ({ value: r.id, label: r.name }))}
+          value={value}
+          onChange={setChosen}
+          options={options}
         />
       </div>
       {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
       {report && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-3 space-y-4">
           <div className="flex items-center gap-3">
             <span data-testid="match-score" className={cx('text-2xl font-semibold tabular-nums', { green: 'text-emerald-600', amber: 'text-amber-600', red: 'text-red-600' }[scoreTone(report.score)])}>
               {report.score}%
@@ -209,20 +223,64 @@ function MatchPanel({ job, resumes }: { job: Job; resumes: Resume[] }) {
             </div>
           </div>
           {report.missing.length > 0 && (
-            <p className="text-[13px] text-slate-700">
-              <span className="font-medium">Not in this resume: </span>
-              {report.missing.map((k) => k.name).join(', ')}
-            </p>
+            <div>
+              <p className="mb-2 text-[13px] font-medium text-slate-700">Missing from this resume</p>
+              <MissingKeywords missing={report.missing} />
+              {report.missing.some((k) => k.kind === 'hard') && (
+                <Button size="sm" className="mt-3" icon={<Sparkles size={14} />} onClick={onTailor}>
+                  Add the ones you have
+                </Button>
+              )}
+            </div>
           )}
           {report.matched.length > 0 && (
-            <p className="text-[13px] text-slate-700">
-              <span className="font-medium">Found: </span>
-              {report.matched.map((k) => k.name).join(', ')}
-            </p>
+            <div className="text-[13px]">
+              <p className="mb-1.5 font-medium text-slate-700">Already in it</p>
+              <Chips keywords={report.matched} tone="green" />
+            </div>
           )}
-          <p className="text-xs text-slate-500">Only add a missing skill to your resume if you genuinely have it.</p>
+          {report.matched.length + report.missing.length === 0 && <p className="text-[13px] text-slate-500">No skills or tools were recognised in this posting.</p>}
+          {report.rating && (
+            <div className="border-t border-slate-200/70 pt-3 text-[13px]" data-testid="job-rating">
+              <p className="flex items-center gap-2 font-medium text-slate-700">
+                Resume rating for this job: <span className="tabular-nums text-ink">{report.rating.score} / 100</span> <Badge tone={ratingTone(report.rating.score)}>{report.rating.label}</Badge>
+              </p>
+              {report.rating.top.length > 0 && (
+                <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-slate-600">
+                  {report.rating.top.map((tip) => (
+                    <li key={tip}>{tip}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Who the user knows where this job is, and whom to ask first. */
+function PeopleThere({ job, onAsk }: { job: Job; onAsk: () => void }) {
+  const connections = useConnections();
+  const people = usePeopleAt()(job.company);
+  if (!connections || !job.company.trim()) return null;
+  const best = rankForRole(people, job.title)[0];
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3 text-[13px] ring-1 ring-slate-200/70" data-testid="people-there">
+      {best ? (
+        <p className="min-w-0 text-slate-600">
+          <span className="font-semibold text-ink">
+            You know {people.length === 1 ? 'someone' : `${people.length} people`} at {job.company}.
+          </span>{' '}
+          Ask {fullName(best.connection)} first{best.connection.position && `, ${best.connection.position}`}: {best.reason.charAt(0).toLowerCase() + best.reason.slice(1)}.
+        </p>
+      ) : (
+        <p className="text-slate-600">None of your LinkedIn connections work at {job.company}.</p>
+      )}
+      <Button size="sm" icon={<UsersRound size={14} />} onClick={onAsk}>
+        {best ? 'Ask for a referral' : 'Find someone'}
+      </Button>
     </div>
   );
 }
@@ -306,7 +364,22 @@ function JobDetails({ job, resumes, tailored, onClose, navigate }: { job: Job; r
         </div>
         <StepDates job={job} />
         <TextArea label="Notes" rows={3} placeholder="Contacts, interview dates, follow-ups…" value={notes} onChange={setNotes} onBlur={() => void save()} />
-        <MatchPanel job={job} resumes={resumes} />
+        <PeopleThere
+          job={job}
+          onAsk={() => {
+            void save();
+            navigate(`/referrals/${job.id}`);
+          }}
+        />
+        <MatchPanel
+          job={job}
+          resumes={resumes}
+          tailored={tailored}
+          onTailor={() => {
+            void save();
+            navigate(`/tailor/${job.id}`);
+          }}
+        />
         <div>
           <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-wide text-slate-500">Job description</h3>
           <Description blocks={job.blocks} />
@@ -335,6 +408,7 @@ export function JobsPage({ jobId = '', navigate }: { jobId?: string; navigate: (
   const tailored = useMemo(() => (tailoredRecords ?? []).map((r) => r.data), [tailoredRecords]);
   const referrals = useMemo(() => (referralRecords ?? []).map((r) => r.data), [referralRecords]);
   const context = useMemo(() => ({ referrals, resumes }), [referrals, resumes]);
+  const peopleAt = usePeopleAt();
 
   // The charts cover the applications sent in the range picked; the list below has them all.
   const sent = useMemo(() => withinRange(jobs, rangeStart(chart.range, chart.since)), [jobs, chart.range, chart.since]);
@@ -506,6 +580,17 @@ export function JobsPage({ jobId = '', navigate }: { jobId?: string; navigate: (
                         {job.resumeRef ? ` · ${resumeLabel(job, resumes, tailored)}` : ''}
                       </p>
                     </button>
+                    {!isClosed(job.status) && peopleAt(job.company).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/referrals/${job.id}`)}
+                        aria-label={`People you know at ${job.company}: ${peopleAt(job.company).length}`}
+                        title="See who to ask for a referral"
+                        className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700 hover:bg-sky-100"
+                      >
+                        <UsersRound size={12} /> {peopleAt(job.company).length} you know
+                      </button>
+                    )}
                     {job.score !== null && <Badge tone={scoreTone(job.score)}>{job.score}% match</Badge>}
                     <select
                       aria-label={`Status of ${job.title}`}

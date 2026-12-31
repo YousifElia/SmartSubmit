@@ -27,7 +27,8 @@ export const ResumeDocSchema = z.object({
 });
 
 export const TailorSchema = z.object({
-  resume: ResumeDocSchema,
+  // Contact details aren't sent, so none are asked for.
+  resume: ResumeDocSchema.omit({ basics: true }),
   changes: z.array(z.object({ section: str, before: str, after: str, reason: str })),
   gaps: list,
 });

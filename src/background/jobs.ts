@@ -1,11 +1,13 @@
 import { browser } from 'wxt/browser';
-import type { FilePayload, Handlers, JobPatch, ResumeRef } from '@/core/messages';
+import type { FilePayload, Handlers, JobMatch, JobPatch, ResumeRef } from '@/core/messages';
 import type { JobCapture } from '@/core/jobs/extract';
-import { jobKeywords, matchResume, resumeText, type MatchReport } from '@/core/jobs/keywords';
+import { jobKeywords, matchResume, resumeText } from '@/core/jobs/keywords';
 import { jobFileName, renderJobPdf } from '@/core/pdf/jobTemplate';
 import * as db from '@/core/storage/db';
 import { isClosed, RANK, rankOf, STAGES, withStatus } from '@/core/jobs/status';
-import type { Job, JobStatus, Rec, RichBlock } from '@/core/types';
+import { looksStructured, parseResumeText } from '@/core/resume/heuristics';
+import { rateResume } from '@/core/resume/rating';
+import type { Job, JobStatus, Rec, ResumeDoc, RichBlock } from '@/core/types';
 import { bytesToBase64 } from '@/core/util/base64';
 import { deepEqual } from '@/core/util/equal';
 import { newId } from '@/core/util/id';
@@ -142,25 +144,26 @@ export async function updateJob(id: string, patch: JobPatch): Promise<Job | null
   return next;
 }
 
-/** Text of whichever resume a reference points at. */
-async function resumeTextOf(ref: ResumeRef): Promise<string | null> {
+/** Whichever resume a reference points at: its text, and its sections. */
+async function resumeOf(ref: ResumeRef): Promise<{ text: string; doc: ResumeDoc } | null> {
   if (ref.kind === 'tailored') {
     const tailored = await db.get('tailored', ref.id);
-    return tailored ? resumeText(tailored.doc, '') : null;
+    return tailored ? { text: resumeText(tailored.doc, ''), doc: tailored.doc } : null;
   }
   const resume = await db.get('resumes', ref.id);
-  return resume ? resumeText(resume.doc, resume.text) : null;
+  return resume ? { text: resumeText(resume.doc, resume.text), doc: resume.doc ?? parseResumeText(resume.text) } : null;
 }
 
-export async function matchJob(input: { jobId?: string; blocks?: RichBlock[]; resume: ResumeRef }): Promise<MatchReport> {
+export async function matchJob(input: { jobId?: string; blocks?: RichBlock[]; resume: ResumeRef }): Promise<JobMatch> {
   const job = input.jobId ? await db.get('jobs', input.jobId) : null;
   if (input.jobId && !job) throw new Error('That job is no longer tracked.');
   const blocks = job?.blocks ?? input.blocks ?? [];
-  const text = await resumeTextOf(input.resume);
-  if (text === null) throw new Error('That resume no longer exists.');
-  const report = matchResume(jobKeywords(blocks), text);
+  const resume = await resumeOf(input.resume);
+  if (!resume) throw new Error('That resume no longer exists.');
+  const report = matchResume(jobKeywords(blocks), resume.text);
   if (job && job.score !== report.score) await db.put('jobs', job.id, { ...job, score: report.score });
-  return report;
+  // Rated only when its sections could be read: a rating of nothing would mislead.
+  return { ...report, rating: looksStructured(resume.doc) ? rateResume(resume.doc, report) : null };
 }
 
 export async function jobPdf(jobId: string): Promise<FilePayload | null> {

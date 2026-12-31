@@ -105,6 +105,12 @@ export function defaultSettings(): Settings {
       compatUrl: 'http://localhost:1234/v1',
       compatKey: '',
       compatModel: '',
+      geminiKey: '',
+      geminiModel: '',
+      openrouterKey: '',
+      openrouterModel: 'openrouter/free',
+      claudeKey: '',
+      claudeModel: '',
     },
     autofill: {
       autoRun: false,

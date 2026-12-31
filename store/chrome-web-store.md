@@ -80,7 +80,7 @@ Runs the periodic tasks the user turns on: encrypted sync every 15 minutes (only
 `clipboardWrite`
 
 ```text
-Copies text when the user presses a Copy button: the tailoring prompt to paste into claude.ai, a referral request to send, the setup command for a local AI model, or a generated password for a job-site account.
+Copies text when the user presses a Copy button: the tailoring prompt to paste into claude.ai, a resume as LaTeX, a referral request to send, the setup command for a local AI model, or a generated password for a job-site account.
 ```
 
 `notifications` (optional permission)
@@ -96,12 +96,12 @@ Job application systems (*.greenhouse.io, jobs.lever.co, jobs.eu.lever.co, jobs.
 
 localhost and 127.0.0.1: to reach an AI model server the user runs on their own computer (Ollama, LM Studio and similar), to tailor resumes and draft answers.
 
-Optional *://*/*: requested at runtime, only for the one address the user enters, if they point the AI setting at a model server on another machine. Never requested otherwise.
+Optional *://*/*: requested at runtime, only for the one address involved, when the user sets up an online AI model with their own key: Google Gemini, OpenRouter, the Claude API, or the address of another service or server they enter. Never requested otherwise.
 ```
 
 **Are you using remote code?** No, I am not using remote code.
 
-**Data usage.** Tick these. The store counts data an extension handles even when it stays on the device, which is where all of it stays unless the user turns on sync, or sends a request to an AI model on another machine:
+**Data usage.** Tick these. The store counts data an extension handles even when it stays on the device, which is where all of it stays unless the user turns on sync, or uses an online AI model they set up:
 
 | Data type | Tick | Why |
 | --- | --- | --- |
@@ -126,7 +126,7 @@ Tick all three certifications. All three are true:
 **Test instructions** (if the dashboard offers the field):
 
 ```text
-No account or sign-in is needed. After installing, a setup page opens: skip it, or paste any resume text. Open any job application on job-boards.greenhouse.io or jobs.lever.co, and the SmartSubmit panel appears at the right edge; press Autofill. SmartSubmit never submits a form. On other careers sites, click the toolbar button. The dashboard's Applications page lists the jobs it tracked; its "Update from an email" button reads a pasted recruiter email (for example a rejection) and suggests the status change, which applies only when confirmed. The toolbar button offers the same for an email open in Gmail, Outlook or Yahoo Mail. Sync and AI are optional and need the user's own Supabase project or local model; everything else works without them.
+No account or sign-in is needed. After installing, a setup page opens: skip it, or paste any resume text. Open any job application on job-boards.greenhouse.io or jobs.lever.co, and the SmartSubmit panel appears at the right edge; press Autofill. SmartSubmit never submits a form. On other careers sites, click the toolbar button. The dashboard's Applications page lists the jobs it tracked; its "Update from an email" button reads a pasted recruiter email (for example a rejection) and suggests the status change, which applies only when confirmed. The toolbar button offers the same for an email open in Gmail, Outlook or Yahoo Mail. On the Applications page, open a job and choose Tailor a resume to see the posting's keywords the resume is missing; ticking some and pressing "Just add ..., no AI" needs no model. Sync and AI are optional and need the user's own Supabase project, or their own API key or local model; everything else works without them.
 ```
 
 ## Distribution

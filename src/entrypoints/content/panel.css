@@ -456,3 +456,23 @@ button.item:hover { background: #f8fafc; }
 .tailor-help li, .tailor-changes li { margin: 3px 0; }
 .tailor-help code { padding: 0 3px; border-radius: 4px; background: #fff; font-size: 11px; overflow-wrap: anywhere; }
 .tailor-changes em { color: var(--muted); }
+
+/* Missing keywords, to tick as ones the user has. */
+.missing-count { font-weight: 600; color: var(--amber); }
+.kw .tips { margin: 3px 0 0; padding-left: 16px; }
+.kw .tips li { margin: 2px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 2px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #cbd5e1;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.chip:hover { box-shadow: inset 0 0 0 1px var(--brand); }
+.chip.on { background: var(--brand); box-shadow: none; color: #fff; }

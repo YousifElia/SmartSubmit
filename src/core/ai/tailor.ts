@@ -10,7 +10,9 @@
  */
 import { jobKeywords, matchResume, resumeText, wordingToMatch, type Keyword, type MatchReport } from '../jobs/keywords';
 import type { TailorStrength } from '../messages';
+import { addSkills } from '../resume/addSkills';
 import { parseResumeText } from '../resume/heuristics';
+import { rateResume } from '../resume/rating';
 import type { Resume, ResumeDoc, RichBlock, TailorChange } from '../types';
 import { guardTailored } from './guard';
 import { tailorPrompt, type Prompt } from './prompts';
@@ -30,14 +32,21 @@ export interface TailorPlan {
   originalText: string;
   keywords: Keyword[];
   before: MatchReport;
+  /** The missing keywords the person says they have. */
+  confirmed: string[];
   prompt: Prompt;
 }
 
-export function planTailor(resume: Pick<Resume, 'doc' | 'text'>, job: TailorJob, strength: TailorStrength): TailorPlan {
+/** The missing keywords that can be listed as skills. Soft skills are shown in what you did, not listed. */
+export const addable = (missing: Keyword[]): Keyword[] => missing.filter((k) => k.kind === 'hard');
+
+export function planTailor(resume: Pick<Resume, 'doc' | 'text'>, job: TailorJob, strength: TailorStrength, add: string[] = []): TailorPlan {
   const original = resume.doc ?? parseResumeText(resume.text);
   const originalText = resumeText(original, resume.text);
   const keywords = jobKeywords(job.blocks);
   const before = matchResume(keywords, originalText);
+  // Only what this posting asks for and the resume lacks can be confirmed.
+  const confirmed = addable(before.missing).map((k) => k.name).filter((name) => add.includes(name));
   const prompt = tailorPrompt({
     resume: original,
     job: { title: job.title, company: job.company, location: job.location, description: job.description },
@@ -45,10 +54,11 @@ export function planTailor(resume: Pick<Resume, 'doc' | 'text'>, job: TailorJob,
     keywords: {
       matched: before.matched.map((k) => k.name),
       missing: before.missing.map((k) => k.name),
+      confirmed,
       wording: wordingToMatch(before.matched, job.description, originalText),
     },
   });
-  return { original, originalText, keywords, before, prompt };
+  return { original, originalText, keywords, before, confirmed, prompt };
 }
 
 export interface TailorOutcome {
@@ -67,11 +77,15 @@ export interface TailorOutcome {
   /** Keywords the tailored resume names that the original didn't, and the reverse. */
   gained: string[];
   lost: string[];
+  /** Missing keywords the person said they have, which were added as skills. */
+  confirmed: string[];
+  /** SmartSubmit's rating for this job, before and after. */
+  rating: { before: number; after: number };
 }
 
 /** Check a reply against the original and measure what it changed. */
 export function judgeTailor(plan: TailorPlan, reply: TailorReply): TailorOutcome {
-  const guard = guardTailored(plan.original, plan.originalText, reply.doc, reply);
+  const guard = guardTailored(plan.original, plan.originalText, reply.doc, reply, plan.confirmed);
   const after = matchResume(plan.keywords, resumeText(guard.doc, ''));
   const had = new Set(plan.before.matched.map((k) => k.name));
   const has = new Set(after.matched.map((k) => k.name));
@@ -97,5 +111,24 @@ export function judgeTailor(plan: TailorPlan, reply: TailorReply): TailorOutcome
     after: after.score,
     gained: after.matched.filter((k) => !had.has(k.name)).map((k) => k.name),
     lost: plan.before.matched.filter((k) => !has.has(k.name)).map((k) => k.name),
+    confirmed: plan.confirmed,
+    rating: { before: rateResume(plan.original, plan.before).score, after: rateResume(guard.doc, after).score },
+  };
+}
+
+/** Add the confirmed keywords to the skills and change nothing else. Needs no AI. */
+export function addKeywordsOnly(plan: TailorPlan): TailorReply {
+  const { doc, added } = addSkills(plan.original, plan.confirmed);
+  const groups = new Map<string, string[]>();
+  for (const { skill, category } of added) groups.set(category, [...(groups.get(category) ?? []), skill]);
+  return {
+    doc,
+    changes: [...groups].map(([category, skills]) => ({
+      section: category ? `Skills: ${category}` : 'Skills',
+      before: '',
+      after: `Added ${skills.join(', ')}`,
+      reason: 'The posting asks for it, and you said you have it',
+    })),
+    gaps: [],
   };
 }

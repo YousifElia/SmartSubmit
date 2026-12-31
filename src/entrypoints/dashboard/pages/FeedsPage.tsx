@@ -5,14 +5,14 @@
  * is new, and tracks a posting as an application in one click.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, ExternalLink, Pause, Play, Plus, RefreshCw, Rss, Search, Trash2 } from 'lucide-react';
+import { BellRing, ExternalLink, Pause, Play, Plus, RefreshCw, Rss, Search, Trash2, UsersRound } from 'lucide-react';
 import { browser } from 'wxt/browser';
 import { feedName, filterIsSet, matches, pageUrl, parseFeedInput, postingJob, terms } from '@/core/feeds/watch';
 import { send } from '@/core/messages';
 import * as db from '@/core/storage/db';
-import type { Feed, FeedFilter, FeedState, FeedsMeta, Posting } from '@/core/types';
+import type { Connection, Feed, FeedFilter, FeedState, FeedsMeta, Posting } from '@/core/types';
 import { deepEqual } from '@/core/util/equal';
-import { useCollection, useDebounced, useLive, useSettings } from '@/ui/hooks';
+import { useCollection, useDebounced, useLive, usePeopleAt, useSettings } from '@/ui/hooks';
 import { Badge, Button, Card, Checkbox, EmptyState, Modal, Notice, PageHeader, SelectField, Spinner, TextField, Toggle, cx } from '@/ui/kit';
 import { ago, postedAgo } from '@/ui/time';
 
@@ -83,6 +83,7 @@ export function FeedsPage({ navigate }: { navigate: (route: string) => void }) {
   );
   const jobs = useCollection('jobs');
   const fresh = useFresh(meta);
+  const peopleAt = usePeopleAt();
   const jobKeys = useMemo(() => new Set((jobs ?? []).map((r) => r.data.key)), [jobs]);
 
   if (!feeds || !meta || !states || !jobs) {
@@ -109,7 +110,7 @@ export function FeedsPage({ navigate }: { navigate: (route: string) => void }) {
         </EmptyState>
       ) : (
         list.map((feed) => (
-          <FeedCard key={feed.id} feed={feed} entry={meta.byFeed[feed.id]} state={states[feed.id]} fresh={fresh} jobKeys={jobKeys} navigate={navigate} />
+          <FeedCard key={feed.id} feed={feed} entry={meta.byFeed[feed.id]} state={states[feed.id]} fresh={fresh} jobKeys={jobKeys} peopleAt={peopleAt} navigate={navigate} />
         ))
       )}
     </div>
@@ -300,6 +301,7 @@ function FeedCard({
   state,
   fresh,
   jobKeys,
+  peopleAt,
   navigate,
 }: {
   feed: Feed;
@@ -307,6 +309,7 @@ function FeedCard({
   state: FeedState | undefined;
   fresh: ReadonlySet<string>;
   jobKeys: ReadonlySet<string>;
+  peopleAt: (company: string) => Connection[];
   navigate: (route: string) => void;
 }) {
   const [checking, setChecking] = useState(false);
@@ -424,7 +427,7 @@ function FeedCard({
       {shown.length > 0 ? (
         <ul className="divide-y divide-slate-100 border-t border-slate-100" aria-label={`Postings on ${feedName(feed)}`}>
           {shown.slice(0, limit).map((p) => (
-            <PostingRow key={p.key} posting={p} feedId={feed.id} isNew={fresh.has(p.key)} jobKeys={jobKeys} navigate={navigate} />
+            <PostingRow key={p.key} posting={p} feedId={feed.id} isNew={fresh.has(p.key)} jobKeys={jobKeys} people={peopleAt(p.company).length} navigate={navigate} />
           ))}
         </ul>
       ) : (
@@ -539,12 +542,15 @@ function PostingRow({
   feedId,
   isNew,
   jobKeys,
+  people,
   navigate,
 }: {
   posting: Posting;
   feedId: string;
   isNew: boolean;
   jobKeys: ReadonlySet<string>;
+  /** How many people the user knows there. */
+  people: number;
   navigate: (route: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -553,11 +559,12 @@ function PostingRow({
   const when = p.postedAt ? postedAgo(p.postedAt) : p.posted;
   const details = [places(p.location), p.category, when && `posted ${when}`].filter(Boolean).join(' · ');
 
-  const track = async () => {
+  const track = async (then?: (jobId: string) => void) => {
     setBusy(true);
     setError('');
     try {
-      await send('feeds.track', { feedId, key: p.key });
+      const job = await send('feeds.track', { feedId, key: p.key });
+      then?.(job.id);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -586,6 +593,17 @@ function PostingRow({
             </span>
           ))}
         </p>
+        {people > 0 && (
+          <button
+            type="button"
+            title="Track it, and see who to ask for a referral"
+            disabled={busy}
+            onClick={() => void track((id) => navigate(`/referrals/${id}`))}
+            className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline"
+          >
+            <UsersRound size={12} /> You know {people === 1 ? 'someone' : `${people} people`} here
+          </button>
+        )}
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

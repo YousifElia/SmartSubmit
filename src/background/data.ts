@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { aiReady } from '@/core/ai/catalog';
 import { makeAnswer, normalizeQuestion } from '@/core/autofill/answers';
 import type { Handlers, Snapshot } from '@/core/messages';
 import { connectionsAt, referralsAt, referrerAt } from '@/core/referrals/match';
@@ -16,8 +17,6 @@ async function snapshot(): Promise<Snapshot> {
     db.getSettings(),
   ]);
   const ai = settings.ai;
-  const aiReady =
-    (ai.provider === 'ollama' && !!ai.ollamaModel) || (ai.provider === 'openai-compat' && !!ai.compatModel);
   return {
     profile,
     answers: answers.map((r) => r.data),
@@ -25,7 +24,7 @@ async function snapshot(): Promise<Snapshot> {
       .map((r) => r.data)
       .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.createdAt - b.createdAt)
       .map((r) => ({ id: r.id, name: r.name, isDefault: r.isDefault, structured: r.doc !== null })),
-    settings: { autofill: settings.autofill, panel: settings.panel, aiReady, aiProvider: ai.provider },
+    settings: { autofill: settings.autofill, panel: settings.panel, aiReady: aiReady(ai), aiProvider: ai.provider },
     onboarded: settings.onboarded,
   };
 }

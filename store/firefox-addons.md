@@ -39,7 +39,7 @@ Fill in job applications on Greenhouse, Lever, Workday, iCIMS and more, tailor y
 
 **Privacy policy:** yes. Paste `privacy-policy.txt` from `.output/store/`: it's [PRIVACY.md](../PRIVACY.md) as plain text, since AMO shows a policy exactly as typed.
 
-**This add-on is experimental:** no. **Requires payment, non-free services or software, or additional hardware:** no. Sync uses a Supabase project the user makes, and local AI uses free software, both optional.
+**This add-on is experimental:** no. **Requires payment, non-free services or software, or additional hardware:** no. Sync uses a Supabase project the user makes, and AI uses free software on the user's computer or an online service with the user's own key (free ones are offered), all optional.
 
 **Screenshots** (1280×800), from [images/](images), with these captions:
 
@@ -70,10 +70,10 @@ TESTING
 No account is needed. After installing, a setup page opens: skip it, or paste any resume text. Open any job application on job-boards.greenhouse.io or jobs.lever.co and a panel appears at the right edge; press Autofill. SmartSubmit never submits a form. On other careers sites, click the toolbar button. The dashboard's Applications page lists the jobs it tracked; its "Update from an email" button reads a pasted recruiter email (for example a rejection) and suggests the status change, which applies only when confirmed.
 
 DATA
-Everything stays in extension storage. Data leaves the browser only if the user sets up sync, to a Supabase project the user creates (this version has no server set), or points AI at a model server on another machine. Both ask for Firefox's data consent first: data_collection_permissions has required "none" and optional personallyIdentifyingInfo and websiteContent, requested in src/core/consent.ts. A model on localhost receives requests without leaving the computer. Job postings are read from the page, or from Greenhouse's and SmartRecruiters' public job APIs. Job lists the user follows are downloaded from raw.githubusercontent.com. Email is read only when the user asks: on a mail site, choosing "Update from this email" in the toolbar popup runs a function from the package in that tab (activeTab, scripting.executeScript; src/background/email.ts) that returns the open message's text, and the popup suggests a status change. Nothing of the email is stored or sent anywhere, so no data consent is involved.
+Everything stays in extension storage. Data leaves the browser only if the user sets up sync, to a Supabase project the user creates (this version has no server set), or sets up an online AI model with their own key (Google Gemini, OpenRouter, the Claude API, or another address they enter; src/core/ai). Both ask for Firefox's data consent first: data_collection_permissions has required "none" and optional personallyIdentifyingInfo and websiteContent, requested in src/core/consent.ts. A model on localhost receives requests without leaving the computer. Job postings are read from the page, or from Greenhouse's and SmartRecruiters' public job APIs. Job lists the user follows are downloaded from raw.githubusercontent.com. Email is read only when the user asks: on a mail site, choosing "Update from this email" in the toolbar popup runs a function from the package in that tab (activeTab, scripting.executeScript; src/background/email.ts) that returns the open message's text, and the popup suggests a status change. Nothing of the email is stored or sent anywhere, so no data consent is involved.
 
 PERMISSIONS
-The optional host permission *://*/* is requested only for the single origin of an AI server on another machine. The optional notifications permission is requested only when the user turns on notifications for new jobs or reminders.
+The optional host permission *://*/* is requested only for the single origin of the online AI service or server the user chose. The optional notifications permission is requested only when the user turns on notifications for new jobs or reminders.
 ```
 
 ## After you submit

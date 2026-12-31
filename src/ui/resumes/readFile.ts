@@ -13,6 +13,8 @@ export interface ReadResume {
   size: number;
   base64: string;
   text: string;
+  /** The LaTeX itself, for a .tex file. */
+  tex?: string;
 }
 
 export const ACCEPT =
@@ -51,6 +53,7 @@ export async function readResumeFile(file: File): Promise<ReadResume> {
   const lower = file.name.toLowerCase();
   let text: string;
   let mime = file.type;
+  let tex: string | undefined;
 
   if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
     mime = 'application/pdf';
@@ -62,7 +65,8 @@ export async function readResumeFile(file: File): Promise<ReadResume> {
     }
   } else if (lower.endsWith('.tex') || file.type === LATEX_MIME || file.type === 'text/x-tex') {
     mime = LATEX_MIME;
-    text = latexToText(new TextDecoder().decode(bytes));
+    tex = new TextDecoder().decode(bytes);
+    text = latexToText(tex);
     if (text.replace(/\s/g, '').length < 40) {
       throw new Error(
         'Too little text could be read from this LaTeX file. If your resume is split over several files, upload the PDF it makes instead.',
@@ -80,5 +84,5 @@ export async function readResumeFile(file: File): Promise<ReadResume> {
     throw new Error('Upload a PDF, a Word document (.docx), a LaTeX file (.tex) or a text file.');
   }
 
-  return { name: file.name, mime, size: file.size, base64: bytesToBase64(bytes), text: text.trim() };
+  return { name: file.name, mime, size: file.size, base64: bytesToBase64(bytes), text: text.trim(), ...(tex ? { tex } : {}) };
 }

@@ -251,6 +251,8 @@ export interface Resume {
   text: string;
   /** Structured form; present once parsed (automatically or by AI) or edited. */
   doc: ResumeDoc | null;
+  /** The LaTeX it was written in, so changes can go into the person's own file. Missing on resumes added before 0.8.0. */
+  tex?: string;
   /** The original uploaded file, attached as-is when present. */
   file: { id: string; name: string; mime: string; size: number } | null;
   createdAt: number;
@@ -264,7 +266,8 @@ export interface TailoredResume {
   doc: ResumeDoc;
   changes: TailorChange[];
   gaps: string[];
-  via: 'ollama' | 'openai-compat' | 'claude-handoff' | 'manual';
+  /** How it was made: the model asked, Claude by copy and paste, or by hand (keywords added without AI). */
+  via: Exclude<AiProvider, 'none'> | 'claude-handoff' | 'manual';
   createdAt: number;
 }
 
@@ -373,7 +376,7 @@ export interface Job {
 /** A span of time back from today: all of it, the last 30 days or 3, 6 or 12 months, since the last August 1st, or since a given day. */
 export type TimeRange = 'all' | '30d' | '3m' | '6m' | '12m' | 'season' | 'since';
 
-export type AiProvider = 'none' | 'ollama' | 'openai-compat';
+export type AiProvider = 'none' | 'ollama' | 'openai-compat' | 'gemini' | 'openrouter' | 'claude';
 
 /** Device-local settings. These are never synced. */
 export interface Settings {
@@ -385,6 +388,13 @@ export interface Settings {
     compatUrl: string;
     compatKey: string;
     compatModel: string;
+    /** Keys are kept on this device only: never synced, backed up or given to a page. */
+    geminiKey: string;
+    geminiModel: string;
+    openrouterKey: string;
+    openrouterModel: string;
+    claudeKey: string;
+    claudeModel: string;
   };
   autofill: {
     /** Fill as soon as a form is detected instead of waiting for a click. */

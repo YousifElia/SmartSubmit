@@ -87,8 +87,8 @@ describe('Ollama client', () => {
     mode = 'ok';
     reply = JSON.stringify({ resume, changes: [{ section: 'Skills', before: '', after: 'Python first', reason: 'The job asks for Python' }], gaps: ['Kubernetes'] });
     const progress: number[] = [];
-    const result = await runTailor(ollamaClient(base, 'qwen2.5:7b'), { resume, job, strength: 'balanced', keywords: { matched: ['Python'], missing: [] } }, { onProgress: (n) => progress.push(n) });
-    expect(result.doc.basics.name).toBe('Avery Testerson');
+    const result = await runTailor(ollamaClient(base, 'qwen2.5:7b'), tailorPrompt({ resume, job, strength: 'balanced', keywords: { matched: ['Python'], missing: [] } }), { onProgress: (n) => progress.push(n) });
+    expect(result.doc.experience).toHaveLength(2);
     expect(result.gaps).toEqual(['Kubernetes']);
     expect(progress.length).toBeGreaterThan(5);
     expect(progress[progress.length - 1]).toBe(reply.length);
@@ -149,7 +149,7 @@ describe('OpenAI-compatible client', () => {
   it('falls back to a plain request when the server does not support constrained JSON', async () => {
     mode = 'no-schema';
     reply = JSON.stringify({ resume, changes: [], gaps: [] });
-    const result = await runTailor(compatClient(base, '', 'local-model'), { resume, job, strength: 'light', keywords: { matched: [], missing: [] } });
+    const result = await runTailor(compatClient(base, '', 'local-model'), tailorPrompt({ resume, job, strength: 'light', keywords: { matched: [], missing: [] } }));
     expect(result.doc.experience).toHaveLength(2);
     const attempts = seen.filter((s) => s.path === '/v1/chat/completions').slice(-3);
     expect((attempts[0]!.body.response_format as { type: string }).type).toBe('json_schema');
@@ -160,7 +160,7 @@ describe('OpenAI-compatible client', () => {
   it('uses llama.cpp’s own way of asking for JSON when OpenAI’s is refused', async () => {
     mode = 'json-object';
     reply = JSON.stringify({ resume, changes: [], gaps: [] });
-    await runTailor(compatClient(base, '', 'local-model'), { resume, job, strength: 'light', keywords: { matched: [], missing: [] } });
+    await runTailor(compatClient(base, '', 'local-model'), tailorPrompt({ resume, job, strength: 'light', keywords: { matched: [], missing: [] } }));
     const attempts = seen.filter((s) => s.path === '/v1/chat/completions').slice(-2);
     expect((attempts[1]!.body.response_format as { type: string; schema: unknown }).type).toBe('json_object');
     expect((attempts[1]!.body.response_format as { schema: unknown }).schema).toBeDefined();

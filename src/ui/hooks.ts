@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as db from '@/core/storage/db';
-import type { CollectionMap, CollectionName, Profile, Rec, Settings } from '@/core/types';
+import { indexConnections } from '@/core/referrals/match';
+import type { CollectionMap, CollectionName, Connection, Connections, Profile, Rec, Settings } from '@/core/types';
 
 /** Tiny hash router: `#/resumes/abc` → `/resumes/abc`. */
 export function useHashRoute(): [string, (route: string) => void] {
@@ -62,6 +63,20 @@ export function useCollection<C extends CollectionName>(collection: C): Rec<Coll
     (c) => c.kind === 'record' && c.collection === collection,
     [collection],
   );
+}
+
+/** The LinkedIn connections imported on this browser: undefined while loading, null when there are none. */
+export function useConnections(): Connections | null | undefined {
+  return useLive(
+    () => db.getConnections(),
+    (c) => c.kind === 'connections',
+  );
+}
+
+/** Looks up who the person knows at a company. Finds no one until connections are imported. */
+export function usePeopleAt(): (company: string) => Connection[] {
+  const connections = useConnections();
+  return useMemo(() => indexConnections(connections?.items ?? []), [connections]);
 }
 
 export function useSettings(): [Settings | undefined, (update: (current: Settings) => Settings) => Promise<void>] {

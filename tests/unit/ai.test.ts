@@ -74,7 +74,10 @@ describe('prompts', () => {
     expect(prompt.system).toContain('at most 5 bullets per role');
     expect(prompt.user).toContain('<job_posting>\nTitle: Backend Intern');
     expect(prompt.user).toContain('Asked for but not in the resume (do not add these unless the resume already supports them): Go');
-    expect(prompt.user).toContain(JSON.stringify(original));
+    // The resume's sections go; who they belong to doesn't.
+    const { basics, ...sections } = original;
+    expect(prompt.user).toContain(JSON.stringify(sections));
+    for (const detail of [basics.name, basics.email, basics.phone, ...basics.links]) expect(prompt.user).not.toContain(detail);
     // No renamed keywords, no line for them.
     expect(prompt.user).not.toContain('under another name');
   });

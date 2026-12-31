@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { linkedinSearches, parseConnectionsCsv, readConnectionsFile } from '@/core/referrals/linkedin';
-import { companyMatch, connectionsAt, groupByCompany, normalizeCompany, rankForRole, referrerAt } from '@/core/referrals/match';
+import { companyMatch, connectionsAt, groupByCompany, normalizeCompany, rankForRole, referrerAt, indexConnections } from '@/core/referrals/match';
 import { finishMessage, pickPrompt, readPicks, templateMessage } from '@/core/referrals/message';
 import type { Connection, Referral, ReferralStatus } from '@/core/types';
 
@@ -174,5 +174,16 @@ describe('LinkedIn searches to open', () => {
     expect(first.origin + first.pathname).toBe('https://www.linkedin.com/search/results/people/');
     expect(first.searchParams.get('keywords')).toBe('Northwind Systems');
     expect(first.searchParams.get('network')).toBe('["S"]');
+  });
+});
+
+describe('indexConnections', () => {
+  it('finds exactly who connectionsAt finds, in the same order', () => {
+    const names = ['Acme Robotics, Inc.', 'Acme', 'Acme Robotics Canada', 'The Acme Company', 'Amazon', 'Amazon Web Services', 'AWS', 'National Bank', 'National', 'Go', 'Go Daddy', 'Général Électrique', '', 'IBM', 'IBM Canada Ltd.', 'Acme Bakery'];
+    const people = [...names, ...names].map((company, i) => ({ firstName: `P${i}`, lastName: '', url: '', email: '', company, position: '', connectedOn: '' }));
+    const at = indexConnections(people);
+    for (const company of [...names, 'acme robotics canada labs', 'Unknown', 'National Bank of Canada', 'Amazon Web']) {
+      expect(at(company), company).toEqual(connectionsAt(company, people));
+    }
   });
 });

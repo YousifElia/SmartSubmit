@@ -8,6 +8,7 @@
  */
 import { dice, norm } from '../autofill/text';
 import { mentions, skillsMentioned } from '../jobs/keywords';
+import { addSkills } from '../resume/addSkills';
 import type { ResumeDoc, TailorChange } from '../types';
 import { deepEqual } from '../util/equal';
 
@@ -67,6 +68,8 @@ export function guardTailored(
   originalText: string,
   tailored: ResumeDoc,
   reply: { changes: TailorChange[]; gaps: string[] } = { changes: [], gaps: [] },
+  /** Skills the person says they have that the original doesn't mention: allowed as skills, nowhere else. */
+  confirmed: string[] = [],
 ): GuardResult {
   const removed: string[] = [];
   const restored: string[] = [];
@@ -74,14 +77,18 @@ export function guardTailored(
   const doc: ResumeDoc = structuredClone(tailored);
 
   // Contact details are never the model's to change.
-  if (!deepEqual(doc.basics, original.basics)) restored.push('Contact details');
+  // They aren't sent either, so a reply normally has none.
+  const { name, email, phone, location, links } = doc.basics;
+  if ([name, email, phone, location, ...links].some((v) => v.trim()) && !deepEqual(doc.basics, original.basics)) restored.push('Contact details');
   doc.basics = structuredClone(original.basics);
 
   /** What a piece of text claims that the original resume doesn't: numbers and skills. */
-  const inventedIn = (text: string): string[] => [
+  const inventedIn = (text: string, allowed = ''): string[] => [
     ...numbers(text).filter((n) => !known.has(n)),
-    ...skillsMentioned(text).filter((skill) => !mentions(skill, originalText)),
+    ...skillsMentioned(text).filter((skill) => !mentions(skill, originalText) && !mentions(skill, allowed)),
   ];
+  // A comma-separated list, which is where list-only names ("Go", "R") are recognised.
+  const confirmedText = confirmed.length ? `, ${confirmed.join(', ')},` : '';
 
   /** Bullets that claim something new go back to their original wording. */
   const checkBullets = (bullets: string[], originals: string[], where: string): string[] => {
@@ -152,12 +159,14 @@ export function guardTailored(
     .map((group) => ({
       category: group.category,
       items: group.items.filter((item) => {
-        const ok = mentions(item, originalText);
+        const ok = mentions(item, originalText) || (confirmedText !== '' && mentions(item, confirmedText));
         if (!ok) removed.push(`Skill: ${item}`);
         return ok;
       }),
     }))
     .filter((group) => group.items.length > 0);
+  // A confirmed skill the model forgot goes in all the same.
+  doc.skills = addSkills(doc, confirmed).doc.skills;
 
   // ── Other sections: awards and certifications must already be there ──
   doc.extras = doc.extras.flatMap((extra) => {
@@ -176,7 +185,7 @@ export function guardTailored(
     const sentences = doc.summary.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) ?? [];
     const kept: string[] = [];
     for (const sentence of sentences) {
-      const invented = inventedIn(sentence);
+      const invented = inventedIn(sentence, confirmedText);
       if (invented.length === 0) kept.push(sentence);
       else removed.push(`From the summary: “${sentence}” (${invented.join(', ')} isn't in your resume)`);
     }
@@ -188,8 +197,8 @@ export function guardTailored(
   doc.order = doc.order.filter((key) => valid.has(key));
 
   // Don't describe edits that were undone, nor call something a gap that the resume has.
-  const changes = reply.changes.filter((change) => inventedIn(change.after).length === 0);
-  const finalText = [originalText, doc.summary].join('\n');
+  const changes = reply.changes.filter((change) => inventedIn(change.after, confirmedText).length === 0);
+  const finalText = [originalText, doc.summary, confirmedText].join('\n');
   const gaps = reply.gaps
     .map((gap) => gap.replace(/^(nice[- ]to[- ]have|required|requirement|preferred|bonus)\s*:\s*/i, '').trim())
     .filter((gap) => gap && !skillsMentioned(gap).some((skill) => mentions(skill, finalText)));
